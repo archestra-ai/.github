@@ -108,6 +108,57 @@ class VexTests(unittest.TestCase):
         with self.assertRaises(vex.Invalid):
             self.run_main("render", "--image", "docker.io/archestra/platform:latest")
 
+    def test_set_records_package_urls_without_arch_and_distro(self):
+        # An amd64 scan's package URL: the statement must also cover the arm64 image and the next point release.
+        self.run_main("set", "--vulnerability", "CVE-2026-1005", "--product", "platform", "--subcomponent",
+                      "pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1?arch=amd64&distro=debian-13.8&upstream=openssl",
+                      "--subcomponent",
+                      "pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1?arch=arm64&distro=debian-13.7&upstream=openssl",
+                      "--subcomponent", "pkg:apk/alpine/libssl3@3.5.9-r3?arch=x86_64&distro=alpine-3.23.8", *NOT_AFFECTED)
+        self.assertEqual(self.statements()[0]["products"][0]["subcomponents"], [
+            {"@id": "pkg:deb/debian/libssl3t64@3.5.9-1~deb13u1?upstream=openssl"},
+            {"@id": "pkg:apk/alpine/libssl3@3.5.9-r3"},
+        ])
+
+    def test_a_new_status_replaces_one_recorded_with_scan_qualifiers(self):
+        old = {"vulnerability": {"name": "CVE-2026-1006"}, "status": "under_investigation",
+               "timestamp": "2026-11-19T00:00:00Z", "products": [{"@id": "pkg:oci/platform", "subcomponents": [
+                   {"@id": "pkg:deb/debian/curl@8.14.1-2?arch=amd64&distro=debian-13.7"}]}]}
+        self.document.write_text(json.dumps({**EMPTY, "statements": [old]}))
+        self.run_main("set", "--vulnerability", "CVE-2026-1006", "--product", "platform",
+                      "--subcomponent", "pkg:deb/debian/curl@8.14.1-2?arch=arm64&distro=debian-13.8", *NOT_AFFECTED)
+        self.assertEqual([(s["status"], s["products"][0]["subcomponents"]) for s in self.statements()],
+                         [("not_affected", [{"@id": "pkg:deb/debian/curl@8.14.1-2"}])])
+
+    def test_normalize_rewrites_package_urls_and_the_newer_statement_keeps_a_package_named_twice(self):
+        def statement(distro, time, status):
+            return {"vulnerability": {"name": "CVE-2026-1007"}, "status": status, "timestamp": time,
+                    "products": [{"@id": "pkg:oci/platform", "subcomponents": [
+                        {"@id": f"pkg:deb/debian/curl@8.14.1-2?arch=amd64&distro={distro}"},
+                        {"@id": f"pkg:deb/debian/libcurl4t64@8.14.1-2?arch=amd64&distro={distro}"}]}]}
+        newer = statement("debian-13.8", "2026-11-30T00:00:00Z", "fixed")
+        newer["products"][0]["subcomponents"].pop()
+        self.document.write_text(json.dumps({**EMPTY, "statements": [
+            statement("debian-13.7", "2026-11-20T00:00:00Z", "under_investigation"), newer]}))
+        self.assertIn("version 2", self.run_main("normalize"))
+        self.assertEqual([(s["status"], s["products"]) for s in self.statements()], [
+            ("under_investigation", [{"@id": "pkg:oci/platform", "subcomponents": [
+                {"@id": "pkg:deb/debian/libcurl4t64@8.14.1-2"}]}]),
+            ("fixed", [{"@id": "pkg:oci/platform", "subcomponents": [{"@id": "pkg:deb/debian/curl@8.14.1-2"}]}]),
+        ])
+        self.assertIn("already", self.run_main("normalize"))
+        self.assertEqual(json.loads(self.document.read_text())["version"], 2)
+
+    def test_render_prints_package_urls_without_arch_and_distro_whatever_the_document_holds(self):
+        purl = "pkg:deb/debian/curl@8.14.1-2"
+        self.document.write_text(json.dumps({**EMPTY, "statements": [{
+            "vulnerability": {"name": "CVE-2026-1008"}, "status": "fixed", "timestamp": "2026-11-19T00:00:00Z",
+            "products": [{"@id": "pkg:oci/platform", "subcomponents": [
+                {"@id": f"{purl}?arch=amd64&distro=debian-13.7"}, {"@id": f"{purl}?arch=amd64&distro=debian-13.8"}]}]}]}))
+        rendered = json.loads(self.run_main("render", "--image", f"docker.io/archestra/platform@sha256:{DIGEST}"))
+        self.assertEqual([p["@id"] for p in rendered["statements"][0]["products"][1:]], [purl])
+        self.assertEqual(rendered["statements"][0]["products"][0]["subcomponents"], [{"@id": purl}])
+
 
 if __name__ == "__main__":
     unittest.main()
