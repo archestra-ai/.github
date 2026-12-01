@@ -24,7 +24,7 @@ trap 'rm -rf "$work"' EXIT
 
 fetch_tool() {
   local name=$1 url=$2 sha=$3
-  curl --fail --silent --show-error --location --retry 3 --output "$work/$name.tar.gz" "$url"
+  curl --fail --silent --show-error --location --retry 5 --retry-all-errors --connect-timeout 10 --max-time 120 --output "$work/$name.tar.gz" "$url"
   echo "$sha  $work/$name.tar.gz" | sha256sum --check --quiet
   tar -xzf "$work/$name.tar.gz" -C "$work" "$name"
   install -m 0755 "$work/$name" "$bin/$name"

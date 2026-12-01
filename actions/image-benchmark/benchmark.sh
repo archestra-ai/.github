@@ -32,7 +32,7 @@ esac
 
 if [ ! -x "$work/bin/dockle" ]; then
   mkdir -p "$work/bin"
-  curl --fail --silent --show-error --location --retry 3 --output "$work/dockle.tar.gz" \
+  curl --fail --silent --show-error --location --retry 5 --retry-all-errors --connect-timeout 10 --max-time 120 --output "$work/dockle.tar.gz" \
     "https://github.com/goodwithtech/dockle/releases/download/v${DOCKLE_VERSION}/dockle_${DOCKLE_VERSION}_Linux-64bit.tar.gz"
   echo "$DOCKLE_SHA256  $work/dockle.tar.gz" | sha256sum --check --quiet
   tar -xzf "$work/dockle.tar.gz" -C "$work/bin" dockle

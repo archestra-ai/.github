@@ -11,7 +11,9 @@ SHA256="e1a0f060308086bf8020b2d31defb7c5348f133ca0dba6a1a7820ef3cbb6dfe5" # nota
 directory="${RUNNER_TEMP:?}/notation"
 archive="$directory/notation.tar.gz"
 mkdir -p "$directory"
-curl -fsSL --retry 3 -o "$archive" \
+# --retry alone gives up on a status it does not know as transient (GitHub's
+# release downloads have answered 618), so every error is retried.
+curl -fsSL --retry 5 --retry-all-errors --connect-timeout 10 --max-time 120 -o "$archive" \
   "https://github.com/notaryproject/notation/releases/download/v${VERSION}/notation_${VERSION}_linux_amd64.tar.gz"
 echo "${SHA256}  $archive" | sha256sum -c -
 tar -xzf "$archive" -C "$directory" notation

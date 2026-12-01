@@ -10,7 +10,9 @@ SHA256="424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa" # cosi
 
 directory="${RUNNER_TEMP:?}/cosign"
 mkdir -p "$directory"
-curl -fsSL --retry 3 -o "$directory/cosign" \
+# --retry alone gives up on a status it does not know as transient (GitHub's
+# release downloads have answered 618), so every error is retried.
+curl -fsSL --retry 5 --retry-all-errors --connect-timeout 10 --max-time 120 -o "$directory/cosign" \
   "https://github.com/sigstore/cosign/releases/download/${VERSION}/cosign-linux-amd64"
 echo "${SHA256}  $directory/cosign" | sha256sum -c -
 chmod +x "$directory/cosign"
