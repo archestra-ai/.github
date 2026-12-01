@@ -25,11 +25,24 @@ Products are images by short name, `pkg:oci/<image>` (`pkg:oci/platform`,
       --subcomponent covers every package of its images). Other packages keep
       their own statements. Bumps the document's version and timestamp.
 
+  normalize --document PATH
+      Rewrites the document's package URLs without their `arch` and `distro`
+      qualifiers (see below), and bumps its version and timestamp when that
+      changes anything.
+
   render --image NAME@sha256:DIGEST --document PATH
       Prints the statements about one image, pinned to its digest under that
       name, as the release attests them. Feed it to a scanner to check that a
       statement suppresses its finding: `grype <image> --vex FILE`,
       `trivy image --vex FILE <image>`.
+
+Package URLs are kept without their `arch` and `distro` qualifiers, which a
+scan adds (`?arch=amd64&distro=debian-13.8`). A scanner matches a statement's
+package URL only against packages that carry every one of its qualifiers, so a
+statement recorded from an amd64 scan would never apply to the arm64 image of
+the same release, nor to the same package after the distribution's next point
+release. `set` and `normalize` write them that way, and `render` prints them
+that way whatever the document holds.
 """
 
 import argparse
@@ -51,6 +64,8 @@ JUSTIFICATIONS = (
 VULNERABILITY = re.compile(r"(CVE-\d{4}-\d{4,}|GHSA(-[23456789cfghjmpqrvwx]{4}){3})")
 PRODUCT = re.compile(r"pkg:oci/(?P<image>[a-z0-9][a-z0-9._-]*)")
 PURL = re.compile(r"pkg:[a-z][a-z0-9.+-]*/\S+")
+# Qualifiers a scan adds that name the machine or the distribution release, not the package build.
+SCAN_QUALIFIERS = ("arch", "distro")
 IMAGE = re.compile(r"(?P<name>[a-z0-9][a-z0-9._-]*(?::[0-9]+)?(?:/[a-z0-9._-]+)+)(?::[\w][\w.-]{0,127})?@sha256:(?P<digest>[0-9a-f]{64})")
 
 
@@ -73,6 +88,8 @@ def main(argv):
     record.add_argument("--impact-statement")
     record.add_argument("--action-statement")
     record.add_argument("--status-notes")
+    normalize = commands.add_parser("normalize")
+    normalize.add_argument("--document", type=Path, required=True)
     render = commands.add_parser("render")
     render.add_argument("--document", type=Path, required=True)
     render.add_argument("--image", required=True)
@@ -83,6 +100,8 @@ def main(argv):
         print(f"{args.document}: {len(document['statements'])} statement(s), version {document['version']}")
     elif args.command == "set":
         set_statement(args)
+    elif args.command == "normalize":
+        normalize_document(args)
     else:
         json.dump(rendered(load(args.document), args.image), sys.stdout, indent=2)
         sys.stdout.write("\n")
@@ -157,8 +176,67 @@ def check_statement(statement, where):
     check_time(statement.get("timestamp"), f"{where}'s timestamp")
 
 
-def set_statement(args):
+def portable(purl):
+    """`purl` without the qualifiers a scan adds for the machine and the distribution release."""
+    base, mark, rest = purl.partition("?")
+    if not mark:
+        return purl
+    qualifiers, hash_mark, subpath = rest.partition("#")
+    kept = [q for q in qualifiers.split("&") if q and q.partition("=")[0].lower() not in SCAN_QUALIFIERS]
+    return base + ("?" + "&".join(kept) if kept else "") + hash_mark + subpath
+
+
+def portable_components(components):
+    """Subcomponents by portable package URL, each once."""
+    return [{"@id": purl} for purl in dict.fromkeys(portable(c["@id"]) for c in components)]
+
+
+def normalized(document):
+    """The document with portable package URLs. Two statements of one vulnerability that named the
+    same package of an image under different qualifiers now name the same one: the newer keeps it."""
+    check_document(document)
+    statements = document["statements"]
+    newest_first = sorted(range(len(statements)), key=lambda i: (statements[i]["timestamp"], i), reverse=True)
+    taken = set()  # (vulnerability, image, package URL)
+    products_of = {}
+    for index in newest_first:
+        statement = statements[index]
+        products = []
+        for product in statement["products"]:
+            if not product.get("subcomponents"):
+                products.append(product)
+                continue
+            rest = []
+            for component in portable_components(product["subcomponents"]):
+                key = (statement["vulnerability"]["name"], product["@id"], component["@id"])
+                if key not in taken:
+                    taken.add(key)
+                    rest.append(component)
+            if rest:
+                products.append({**product, "subcomponents": rest})
+        products_of[index] = products
+    kept = [{**statement, "products": products_of[index]}
+            for index, statement in enumerate(statements) if products_of[index]]
+    result = {**document, "statements": kept}
+    check_document(result)
+    return result
+
+
+def normalize_document(args):
     document = load(args.document)
+    result = normalized(document)
+    if result == document:
+        print(f"{args.document}: every package URL is already without arch and distro")
+        return
+    result["version"] += 1
+    result["timestamp"] = timestamp()
+    args.document.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    print(f"{args.document}: package URLs rewritten without arch and distro (document version {result['version']})")
+
+
+def set_statement(args):
+    document = normalized(load(args.document))
+    args.subcomponent = list(dict.fromkeys(portable(purl) for purl in args.subcomponent))
     name = args.vulnerability.strip()
     product_ids = [f"pkg:oci/{product}" for product in dict.fromkeys(args.product)]
     now = timestamp()
@@ -220,8 +298,8 @@ def with_inherited(document, inherited):
                    for p in s["products"] if p["@id"] == product["@id"]]
             if any(not p.get("subcomponents") for p in own):
                 continue  # The project's statement covers every package of the image.
-            taken = {c["@id"] for p in own for c in p["subcomponents"]}
-            rest = [c for c in product["subcomponents"] if c["@id"] not in taken]
+            taken = {portable(c["@id"]) for p in own for c in p["subcomponents"]}
+            rest = [c for c in portable_components(product["subcomponents"]) if c["@id"] not in taken]
             if rest:
                 products.append({**product, "subcomponents": rest})
         if products:
@@ -243,7 +321,7 @@ def rendered(document, image):
     for statement in document["statements"]:
         products = [p for p in statement["products"] if p["@id"] == f"pkg:oci/{short}"]
         if products:
-            subcomponents = [c for p in products for c in p.get("subcomponents") or []]
+            subcomponents = portable_components(c for p in products for c in p.get("subcomponents") or [])
             product = {"@id": purl, "identifiers": {"purl": purl}, "hashes": {"sha-256": digest}}
             if subcomponents:
                 product["subcomponents"] = subcomponents
