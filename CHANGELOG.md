@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.46.3](https://github.com/archestra-ai/.github/compare/v1.46.2...v1.46.3) (2026-12-01)
+
+
+### Bug Fixes
+
+* **attest-release-image:** keep VEX package URLs without arch and distro so statements cover arm64 ([#164](https://github.com/archestra-ai/.github/issues/164)) ([b04a845](https://github.com/archestra-ai/.github/commit/b04a8451eb387d69bd1701c44413b7eaf5e3159f))
+* **supply-chain-policy:** retry tool downloads on any error ([#165](https://github.com/archestra-ai/.github/issues/165)) ([62a2792](https://github.com/archestra-ai/.github/commit/62a2792c3ba0128d774507e796835630091b88a3))
+
 ## [1.46.2](https://github.com/archestra-ai/.github/compare/v1.46.1...v1.46.2) (2026-11-27)
 
 
