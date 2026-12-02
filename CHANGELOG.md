@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.47.0](https://github.com/archestra-ai/.github/compare/v1.46.4...v1.47.0) (2026-12-02)
+
+
+### Features
+
+* **actions:** add start-staging-agent-run for unattended staging agent runs from any org repository ([#169](https://github.com/archestra-ai/.github/issues/169)) ([97987b7](https://github.com/archestra-ai/.github/commit/97987b71ab81baabba50e4209f932eed8e0fe76a))
+
 ## [1.46.4](https://github.com/archestra-ai/.github/compare/v1.46.3...v1.46.4) (2026-12-02)
 
 
