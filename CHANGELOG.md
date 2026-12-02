@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.46.4](https://github.com/archestra-ai/.github/compare/v1.46.3...v1.46.4) (2026-12-02)
+
+
+### CI/CD
+
+* **zizmor:** retry a failed scan once so a GitHub API error doesn't fail the check ([#167](https://github.com/archestra-ai/.github/issues/167)) ([4697512](https://github.com/archestra-ai/.github/commit/4697512c8da35d7f3951f500d1e49e779af9cf97))
+
 ## [1.46.3](https://github.com/archestra-ai/.github/compare/v1.46.2...v1.46.3) (2026-12-01)
 
 
