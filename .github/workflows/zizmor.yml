@@ -32,7 +32,22 @@ jobs:
           path: .org-github
           persist-credentials: false
 
+      # The online audits call GitHub's API and git endpoints, and a single
+      # GitHub error there (such as a 504 while impostor-commit lists an
+      # action's tags) aborts the whole scan, which evicts the merge group.
+      # Retry a failed scan once; real findings fail the retry too.
       - name: Run zizmor
+        id: zizmor
+        continue-on-error: true
+        uses: zizmorcore/zizmor-action@v0.9.2
+        with:
+          advanced-security: false
+          config: .org-github/.github/zizmor.yml
+          fail-on-no-inputs: false
+          persona: auditor
+
+      - name: Retry zizmor after a failed scan
+        if: steps.zizmor.outcome == 'failure'
         uses: zizmorcore/zizmor-action@v0.9.2
         with:
           advanced-security: false
