@@ -56,6 +56,7 @@ class FakeRegistry:
         self.unlogged = set()  # signed with Docker's key, but not in Rekor
         self.databases = {}  # (reference, platform) -> apk database text
         self.pulled = []  # the references package_db read, in order
+        self.verified = []  # the references verify checked
 
     def put(self, repository, value):
         content = value if isinstance(value, bytes) else json.dumps(value).encode()
@@ -110,6 +111,7 @@ class FakeRegistry:
         return self.content[reference]
 
     def verify(self, reference):
+        self.verified.append(reference)
         if reference not in self.signed:
             raise ValueError(f"cosign verify failed: no signature for {reference}")
         return reference not in self.unlogged
@@ -223,6 +225,53 @@ class InheritTests(unittest.TestCase):
         self.assertEqual(carried, [])
         self.assertIn("not in the transparency log", output.getvalue())
 
+    def test_checks_the_signature_only_of_a_document_that_may_carry_over(self):
+        # A base carries hundreds of documents, each signature check a cosign and Rekor round trip.
+        unrelated = statement("CVE-2026-00001", purls=("pkg:apk/alpine/curl@8.0.0-r0",))
+        for _ in range(5):
+            self.attest_each_platform([unrelated])
+        self.attest_each_platform([statement()])
+        image = self.image({p: apk_db(**DHI_GIT) for p in PLATFORMS})
+        self.assertEqual([s["vulnerability"]["name"] for s in self.inherit(image)], ["CVE-2025-66413"])
+        self.assertEqual(len(self.registry.verified), len(PLATFORMS))
+
+    def test_ignores_an_unsigned_document_that_could_not_carry_over(self):
+        # Nothing of it reaches the output, so its signature is never checked.
+        self.attest_each_platform([statement("CVE-2026-00001", purls=("pkg:apk/alpine/curl@8.0.0-r0",))], signed=False)
+        image = self.image({p: apk_db(**DHI_GIT) for p in PLATFORMS})
+        self.assertEqual(self.inherit(image), [])
+        self.assertEqual(self.registry.verified, [])
+
+    def test_skips_an_attestation_the_registry_lists_but_no_longer_serves(self):
+        self.attest_each_platform([statement()])
+        for manifest in self.base_manifests.values():
+            self.registry.referrer_lists[manifest].insert(0, {
+                "artifactType": base_vex.IN_TOTO, "digest": "sha256:" + "c" * 64,
+                "annotations": {base_vex.PREDICATE_TYPE_ANNOTATION: base_vex.OPENVEX}})
+        missing = self.registry.manifest_bytes
+
+        def manifest_bytes(reference):
+            if reference.endswith("c" * 64):
+                raise base_vex.NotFound("oras manifest fetch failed: not found")
+            return missing(reference)
+
+        self.registry.manifest_bytes = manifest_bytes
+        image = self.image({p: apk_db(**DHI_GIT) for p in PLATFORMS})
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            carried = base_vex.inherit(self.registry, image=image, subject_name="docker.io/archestra/platform", bases=[self.base])
+        self.assertEqual([s["vulnerability"]["name"] for s in carried], ["CVE-2025-66413"])
+        self.assertIn("no longer serves it", output.getvalue())
+
+    def test_skips_an_unlogged_attestation_even_when_its_content_is_wrong(self):
+        # As when the signature was checked first: Rekor's answer decides before the content.
+        image = self.image({p: apk_db(**DHI_GIT) for p in PLATFORMS})
+        for manifest in self.base_manifests.values():
+            self.registry.unlogged.add(self.registry.attest("dhi.io/node", manifest, [statement()], about="sha256:" + "1" * 64))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(base_vex.inherit(self.registry, image=image, subject_name="docker.io/archestra/platform",
+                                              bases=[self.base]), [])
+
     def test_refuses_a_statement_whose_content_does_not_match_its_signed_digest(self):
         image = self.image({p: apk_db(**DHI_GIT) for p in PLATFORMS})
         manifest = self.registry.attest("dhi.io/node", self.base_manifests["linux/amd64"], [statement()])
@@ -311,6 +360,64 @@ class DebianInheritTests(unittest.TestCase):
         self.attest_each_platform([statement(justification="inline_mitigations_already_exist", purls=(GIT,))])
         self.assertEqual(self.inherit(self.image({p: apk_db(**apk) for p in PLATFORMS})), [])
 
+
+
+class CommandTests(unittest.TestCase):
+    """Registry's calls: each failing try is retried after a pause before its failure counts."""
+
+    def setUp(self):
+        self.pauses = []
+        self.patch("sleep", self.pauses.append)
+
+    def patch(self, name, value):
+        original = getattr(base_vex, name)
+        setattr(base_vex, name, value)
+        self.addCleanup(setattr, base_vex, name, original)
+
+    def results(self, *outcomes):
+        """subprocess.run answering with (returncode, stderr) in turn; records the commands."""
+        commands, outcomes = [], list(outcomes)
+
+        def run(command, **_):
+            commands.append(command)
+            code, stderr = outcomes.pop(0)
+            return base_vex.subprocess.CompletedProcess(command, code, stdout=b"{}", stderr=stderr)
+
+        self.patch("subprocess", type("Subprocess", (), {"run": staticmethod(run),
+                                                         "CompletedProcess": base_vex.subprocess.CompletedProcess}))
+        return commands
+
+    def test_retries_a_failed_call(self):
+        commands = self.results((1, b"Error: GET https://dhi.io/v2/: 502 Bad Gateway"), (0, b""))
+        self.assertEqual(base_vex.run(["oras", "manifest", "fetch", "dhi.io/golang@sha256:" + "a" * 64]).returncode, 0)
+        self.assertEqual(len(commands), 2)
+        self.assertEqual(self.pauses, [2])
+
+    def test_reports_content_the_registry_does_not_have(self):
+        self.results(*[(1, b'Error response from registry: failed to fetch the content of "x": x: not found')] * 3)
+        with self.assertRaises(base_vex.NotFound):
+            base_vex.run(["oras", "manifest", "fetch", "dhi.io/golang@sha256:" + "a" * 64])
+        self.assertEqual(self.pauses, [2, 8])
+
+    def test_a_missing_rekor_entry_on_a_retry_means_unlogged(self):
+        # The second try answers about the signature after the first one failed for another reason.
+        commands = self.results(
+            (1, b"Error: Get https://rekor.sigstore.dev/api/v1/log/entries/retrieve: context deadline exceeded"),
+            (1, b"Error: no matching signatures: signature not found in transparency log"),
+            (0, b""))
+        self.assertFalse(base_vex.Registry("key.pub").verify("dhi.io/golang@sha256:" + "a" * 64))
+        self.assertIn("--insecure-ignore-tlog=true", commands[-1])
+
+    def test_a_bad_signature_still_fails(self):
+        self.results(*[(1, b"Error: no matching signatures: invalid signature when validating ASN.1 encoded signature")] * 3)
+        with self.assertRaisesRegex(ValueError, "invalid signature"):
+            base_vex.Registry("key.pub").verify("dhi.io/golang@sha256:" + "a" * 64)
+
+    def test_an_unlogged_signature_that_does_not_verify_fails(self):
+        self.results((1, b"Error: signature not found in transparency log"),
+                     *[(1, b"Error: no matching signatures: invalid signature")] * 3)
+        with self.assertRaisesRegex(ValueError, "invalid signature"):
+            base_vex.Registry("key.pub").verify("dhi.io/golang@sha256:" + "a" * 64)
 
 
 class DockerfileTests(unittest.TestCase):

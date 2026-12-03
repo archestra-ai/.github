@@ -20,6 +20,11 @@ A statement carries over only when all of these hold:
     dhi.io, the transparency log (Rekor) records that signature, and it is
     about the base's manifest for that platform. An attestation the key signed
     but Rekor does not record is skipped with a warning; a bad signature fails.
+    Attestations are content-addressed, so each is read and checked against
+    its digest first, and only one with a statement that could carry over to
+    the image costs a signature check: a base can carry hundreds of them, and
+    each check is a cosign and Rekor round trip. One the registry lists but no
+    longer serves is skipped with a warning.
   - It is `fixed`, or `not_affected` because the package lacks the code
     (vulnerable_code_not_present, component_not_present): facts about the
     package build that hold wherever it runs. For a package Docker built
@@ -36,7 +41,7 @@ A statement carries over only when all of these hold:
         checksum to compare, so they never match.
 
 Needs on PATH: oras, cosign and docker, logged in to dhi.io and to the image's
-registry.
+registry. Each call is retried, with a pause, before its failure counts.
 """
 
 import argparse
@@ -49,6 +54,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -67,7 +73,17 @@ INDEX_TYPES = ("application/vnd.oci.image.index.v1+json", "application/vnd.docke
 HERE = Path(__file__).resolve().parent
 POLICY = HERE.parent.parent / "supply-chain-policy"
 # Bases checked at once: each is a few oras and cosign calls, and maybe a pull.
+# Also the attestations of one base read at once.
 PARALLEL = 8
+# Tries of each oras, cosign and docker call, and the pause after each failed one.
+ATTEMPTS = 3
+RETRY_PAUSE_SECONDS = (2, 8)
+TLOG_MISSING = b"not found in transparency log"
+sleep = time.sleep  # replaced in tests
+
+
+class NotFound(ValueError):
+    """The registry has no such manifest or blob."""
 
 
 def main(argv):
@@ -166,24 +182,10 @@ def base_statements(registry, base, platform, packages):
     # identity to compare. Only then is the base pulled, to compare builds:
     # most bases (build stages, other images' bases) share no such package.
     candidates = []
-    for document, source in vex_documents(registry, repository, digest):
-        for statement in document.get("statements") or []:
-            name = (statement.get("vulnerability") or {}).get("name", "")
-            status, justification = statement.get("status"), statement.get("justification")
-            claim = (status, justification if status == "not_affected" else None)
-            if not VULNERABILITY.fullmatch(name) or claim not in CARRIED | CARRIED_FOR_DOCKER_BUILDS:
-                continue
-            for purl in statement_packages(statement):
-                match = PURL.match(purl)
-                if not match:
-                    continue
-                package, version = (match["type"], match["name"]), urllib.parse.unquote(match["version"])
-                ours = packages.get(package)
-                if not ours or ours["version"] != version or not ours["identity"]:
-                    continue
-                if claim in CARRIED_FOR_DOCKER_BUILDS and not ours["docker"]:
-                    continue
-                candidates.append((document, source, statement, name, status, justification, match, package))
+    wanted = lambda document: bool(document_candidates(document, packages))
+    for document, source in vex_documents(registry, repository, digest, wanted=wanted):
+        for found in document_candidates(document, packages):
+            candidates.append((document, source, *found))
     if not candidates:
         return {}
     theirs = parse_packages(registry.package_db(f"{repository}@{digest}", platform))
@@ -206,6 +208,33 @@ def base_statements(registry, base, platform, packages):
     return result
 
 
+def document_candidates(document, packages):
+    """[(statement, name, status, justification, purl match, package)] in `document` that may carry over.
+
+    Judged from the image's packages alone: the image must hold the package at
+    the version the statement names, with an identity to compare.
+    """
+    found = []
+    for statement in document.get("statements") or []:
+        name = (statement.get("vulnerability") or {}).get("name", "")
+        status, justification = statement.get("status"), statement.get("justification")
+        claim = (status, justification if status == "not_affected" else None)
+        if not VULNERABILITY.fullmatch(name) or claim not in CARRIED | CARRIED_FOR_DOCKER_BUILDS:
+            continue
+        for purl in statement_packages(statement):
+            match = PURL.match(purl)
+            if not match:
+                continue
+            package, version = (match["type"], match["name"]), urllib.parse.unquote(match["version"])
+            ours = packages.get(package)
+            if not ours or ours["version"] != version or not ours["identity"]:
+                continue
+            if claim in CARRIED_FOR_DOCKER_BUILDS and not ours["docker"]:
+                continue
+            found.append((statement, name, status, justification, match, package))
+    return found
+
+
 def select_platform(index, platform):
     """The digest of the index's manifest for `platform`, or None."""
     os_name, architecture, *variant = platform.split("/")
@@ -217,34 +246,65 @@ def select_platform(index, platform):
     return None
 
 
-def vex_documents(registry, repository, digest):
-    """[(OpenVEX predicate, its @id)] attested for `repository@digest`, each signature checked."""
-    documents = []
-    for descriptor in registry.referrers(f"{repository}@{digest}"):
-        if descriptor.get("artifactType") != IN_TOTO or \
-                (descriptor.get("annotations") or {}).get(PREDICATE_TYPE_ANNOTATION) != OPENVEX:
-            continue
+def vex_documents(registry, repository, digest, wanted=lambda predicate: True):
+    """[(OpenVEX predicate, its @id)] attested for `repository@digest` that `wanted` accepts, each signature checked.
+
+    Docker signs the attestation's manifest, and the manifest pins its layer by
+    digest, so the content is read and checked against those digests first;
+    only a document `wanted` accepts costs a signature check.
+    """
+    descriptors = [descriptor for descriptor in registry.referrers(f"{repository}@{digest}")
+                   if descriptor.get("artifactType") == IN_TOTO
+                   and (descriptor.get("annotations") or {}).get(PREDICATE_TYPE_ANNOTATION) == OPENVEX]
+
+    def unlogged(reference):
+        print(f"::warning::{reference}: Docker's signature is valid but not in the transparency log; "
+              "its statements are not carried over")
+
+    def refuse(reference, problem):
+        # As when the signature was checked first: a document Rekor does not
+        # record is skipped, whatever its content; one Docker did not sign
+        # fails on that; a signed and logged one fails on its content.
+        if registry.verify(reference):
+            raise ValueError(problem)
+        unlogged(reference)
+
+    def read(descriptor):
         reference = f"{repository}@{descriptor['digest']}"
-        # Docker signs the attestation's manifest; the manifest pins its layer by digest.
-        if not registry.verify(reference):
-            print(f"::warning::{reference}: Docker's signature is valid but not in the transparency log; "
-                  "its statements are not carried over")
-            continue
+        try:
+            return read_document(reference, descriptor)
+        except NotFound as error:
+            # Listed, then gone: Docker replaces attestations while it updates an image.
+            print(f"::warning::{reference}: listed as an attestation of {repository}@{digest}, but the registry "
+                  f"no longer serves it ({error}); its statements are not carried over")
+            return None
+
+    def read_document(reference, descriptor):
         manifest_bytes = registry.manifest_bytes(reference)
-        check_digest(manifest_bytes, descriptor["digest"], reference)
+        if hashlib.sha256(manifest_bytes).hexdigest() != descriptor["digest"].removeprefix("sha256:"):
+            return refuse(reference, f"{reference}: content does not match {descriptor['digest']}")
         layers = [layer for layer in json.loads(manifest_bytes).get("layers") or [] if layer.get("mediaType") == IN_TOTO]
         if len(layers) != 1:
-            raise ValueError(f"{reference}: expected one in-toto layer, found {len(layers)}")
+            return refuse(reference, f"{reference}: expected one in-toto layer, found {len(layers)}")
         statement_bytes = registry.blob(f"{repository}@{layers[0]['digest']}")
-        check_digest(statement_bytes, layers[0]["digest"], reference)
+        if hashlib.sha256(statement_bytes).hexdigest() != layers[0]["digest"].removeprefix("sha256:"):
+            return refuse(reference, f"{reference}: content does not match {layers[0]['digest']}")
         statement = json.loads(statement_bytes)
         if statement.get("predicateType") != OPENVEX:
-            raise ValueError(f"{reference}: not an OpenVEX attestation")
+            return refuse(reference, f"{reference}: not an OpenVEX attestation")
         if not any(subject.get("digest", {}).get("sha256") == digest.removeprefix("sha256:")
                    for subject in statement.get("subject") or []):
-            raise ValueError(f"{reference}: the attestation is not about {repository}@{digest}")
+            return refuse(reference, f"{reference}: the attestation is not about {repository}@{digest}")
         predicate = statement.get("predicate") or {}
-        documents.append((predicate, predicate.get("@id") or reference))
+        if not wanted(predicate):
+            return None
+        if not registry.verify(reference):
+            unlogged(reference)
+            return None
+        return predicate, predicate.get("@id") or reference
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(PARALLEL, len(descriptors)))) as pool:
+        documents = [document for document in pool.map(read, descriptors) if document]
     # The newest document first: its statement wins a package both name.
     documents.sort(key=lambda item: item[0].get("last_updated") or item[0].get("timestamp") or "", reverse=True)
     return documents
@@ -362,13 +422,17 @@ class Registry:
     def verify(self, reference):
         """True when Docker's key signed it and Rekor logged that; False when only the key signed it."""
         command = ["cosign", "verify", "--key", self.key, "--experimental-oci11", reference]
-        result = subprocess.run(command, capture_output=True, check=False)
-        if result.returncode == 0:
-            return True
-        if b"not found in transparency log" in result.stderr:
-            run([*command, "--insecure-ignore-tlog=true"])  # still fails on a bad signature
-            return False
-        run(command)
+        for attempt in range(ATTEMPTS):
+            result = subprocess.run(command, capture_output=True, check=False)
+            if result.returncode == 0:
+                return True
+            # Whichever try says it: an answer about the signature, not a failure to retry.
+            if TLOG_MISSING in result.stderr:
+                run([*command, "--insecure-ignore-tlog=true"])  # still fails on a bad signature
+                return False
+            if attempt + 1 < ATTEMPTS:
+                sleep(RETRY_PAUSE_SECONDS[min(attempt, len(RETRY_PAUSE_SECONDS) - 1)])
+        raise failure(command, result)
 
     def package_db(self, reference, platform):
         """The image's apk database and dpkg status files (see parse_packages); missing ones are empty."""
@@ -405,11 +469,22 @@ def walk(value):
 
 
 def run(command):
-    result = subprocess.run(command, capture_output=True, check=False)
-    if result.returncode != 0:
-        detail = result.stderr.decode(errors="replace").strip().splitlines()[-1:] or [""]
-        raise ValueError(f"{' '.join(command[:3])} failed: {detail[0]}")
-    return result
+    """Runs `command`, trying again after a pause when it fails: registries and Rekor fail now and then."""
+    for attempt in range(ATTEMPTS):
+        result = subprocess.run(command, capture_output=True, check=False)
+        if result.returncode == 0:
+            return result
+        if attempt + 1 < ATTEMPTS:
+            sleep(RETRY_PAUSE_SECONDS[min(attempt, len(RETRY_PAUSE_SECONDS) - 1)])
+    raise failure(command, result)
+
+
+def failure(command, result):
+    """The error for a command's last failed try; NotFound when the registry has no such content."""
+    detail = (result.stderr.decode(errors="replace").strip().splitlines()[-1:] or [""])[0]
+    error = NotFound if re.search(r"\bnot found\b|MANIFEST_UNKNOWN|BLOB_UNKNOWN", detail) \
+        and TLOG_MISSING.decode() not in detail else ValueError
+    return error(f"{' '.join(command[:3])} failed: {detail}")
 
 
 if __name__ == "__main__":
