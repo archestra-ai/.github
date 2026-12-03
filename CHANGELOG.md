@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.47.1](https://github.com/archestra-ai/.github/compare/v1.47.0...v1.47.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **attest-release-image:** carry base VEX over without failing on a registry or Rekor hiccup ([#171](https://github.com/archestra-ai/.github/issues/171)) ([75325d9](https://github.com/archestra-ai/.github/commit/75325d9fc2ec101a6f5434fb63e3b67a88becda2))
+
 ## [1.47.0](https://github.com/archestra-ai/.github/compare/v1.46.4...v1.47.0) (2026-12-02)
 
 
