@@ -1,0 +1,70 @@
+name: CI build cache
+description: >-
+  Choose where a job's BuildKit caches live: a `us` multi-region Artifact
+  Registry repository on our GCE runners (no transfer charges), or the GHCR
+  fallback anywhere else. Logs in to the one it picks and outputs the prefix
+  to put cache refs under.
+inputs:
+  registry:
+    description: Artifact Registry repository for caches, for example us-docker.pkg.dev/<project>/ci-build-cache.
+    required: true
+  fallback:
+    description: Repository prefix to use when Artifact Registry is not chosen, for example ghcr.io/<owner>/ci. The caller logs in to it as before.
+    required: true
+  service_account:
+    description: Service account that can read and write `registry`.
+    required: true
+  workload_identity_provider:
+    description: Full Workload Identity provider resource name.
+    required: true
+  project:
+    description: Only pick Artifact Registry on VMs of this Google Cloud project. Empty accepts any project.
+    default: ""
+  enabled:
+    description: Set to "false" to always use the fallback.
+    default: "true"
+outputs:
+  prefix:
+    description: Repository prefix for cache refs, for example <prefix>/platform:buildcache-amd64.
+    value: ${{ steps.select.outputs.prefix }}
+  backend:
+    description: '"artifact-registry" or "fallback".'
+    value: ${{ steps.select.outputs.backend }}
+runs:
+  using: composite
+  steps:
+    - name: Choose the cache registry
+      id: select
+      shell: bash
+      env:
+        INPUT_REGISTRY: ${{ inputs.registry }}
+        INPUT_FALLBACK: ${{ inputs.fallback }}
+        INPUT_PROJECT: ${{ inputs.project }}
+        INPUT_ENABLED: ${{ inputs.enabled }}
+      run: |
+        python3 "$GITHUB_ACTION_PATH/select_backend.py" > "$RUNNER_TEMP/ci-build-cache.out"
+        cat "$RUNNER_TEMP/ci-build-cache.out" >> "$GITHUB_OUTPUT"
+        reason=$(sed -n 's/^reason=//p' "$RUNNER_TEMP/ci-build-cache.out")
+        prefix=$(sed -n 's/^prefix=//p' "$RUNNER_TEMP/ci-build-cache.out")
+        echo "BuildKit caches: ${prefix} (${reason})"
+
+    - name: Authenticate to Google Cloud
+      id: auth
+      if: steps.select.outputs.backend == 'artifact-registry'
+      uses: archestra-ai/.github/actions/google-auth@e1f11ef9880c79e409b0c027cbaceafa66f8f4b6 # v1.47.3
+      with:
+        service_account: ${{ inputs.service_account }}
+        workload_identity_provider: ${{ inputs.workload_identity_provider }}
+        token_format: access_token
+
+    # A plain login, not gcloud's credential helper: the runner may have no
+    # gcloud. The token lasts an hour, so callers add ignore-error=true to
+    # cache-to; a build that outlives it then only skips its cache write.
+    - name: Log in to the cache registry
+      if: steps.select.outputs.backend == 'artifact-registry'
+      shell: bash
+      env:
+        TOKEN: ${{ steps.auth.outputs.access_token }}
+        PREFIX: ${{ steps.select.outputs.prefix }}
+      run: |
+        printf '%s' "$TOKEN" | docker login "${PREFIX%%/*}" --username oauth2accesstoken --password-stdin
