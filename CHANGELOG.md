@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.48.0](https://github.com/archestra-ai/.github/compare/v1.47.3...v1.48.0) (2026-12-04)
+
+
+### Features
+
+* **ci-build-cache:** keep BuildKit caches on GCE runners inside Google's network ([#178](https://github.com/archestra-ai/.github/issues/178)) ([b2da857](https://github.com/archestra-ai/.github/commit/b2da857ccec5c6e2e155fa7d428e6cf0f688670d))
+
 ## [1.47.3](https://github.com/archestra-ai/.github/compare/v1.47.2...v1.47.3) (2026-12-04)
 
 
