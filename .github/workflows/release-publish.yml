@@ -379,7 +379,7 @@ jobs:
 
       - name: Publish through release-publisher
         id: publish
-        uses: archestra-ai/.github/actions/release-images-publish@v1.35.0
+        uses: archestra-ai/.github/actions/release-images-publish@v1.46.1
         with:
           token: ${{ steps.publisher-token.outputs.token }}
           project: ${{ inputs.project }}
