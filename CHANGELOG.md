@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.47.3](https://github.com/archestra-ai/.github/compare/v1.47.2...v1.47.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **image-benchmark:** run merge-queue benchmarks on spot GCE runners ([#177](https://github.com/archestra-ai/.github/issues/177)) ([faa1a12](https://github.com/archestra-ai/.github/commit/faa1a123d7702599730263072555696194652531))
+
+
+### Dependencies
+
+* bump the github-actions-dependencies group across 4 directories with 4 updates ([#175](https://github.com/archestra-ai/.github/issues/175)) ([aca8dce](https://github.com/archestra-ai/.github/commit/aca8dce66f738ef70e56741c76d9a7dd97bad304))
+
 ## [1.47.2](https://github.com/archestra-ai/.github/compare/v1.47.1...v1.47.2) (2026-12-03)
 
 
