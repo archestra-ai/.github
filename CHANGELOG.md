@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.48.1](https://github.com/archestra-ai/.github/compare/v1.48.0...v1.48.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci-build-cache:** retry the cache registry login instead of failing the job on one timeout ([#180](https://github.com/archestra-ai/.github/issues/180)) ([186d463](https://github.com/archestra-ai/.github/commit/186d4636bc63c455ac8c466d852db846645b3486))
+
 ## [1.48.0](https://github.com/archestra-ai/.github/compare/v1.47.3...v1.48.0) (2026-12-04)
 
 
