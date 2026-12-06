@@ -60,6 +60,9 @@ runs:
     # A plain login, not gcloud's credential helper: the runner may have no
     # gcloud. The token lasts an hour, so callers add ignore-error=true to
     # cache-to; a build that outlives it then only skips its cache write.
+    # Retried: one slow answer from the registry (the daemon gives up after
+    # 15 seconds) otherwise fails the whole job, such as a release PR's
+    # merge-queue scan. It still fails after the last attempt.
     - name: Log in to the cache registry
       if: steps.select.outputs.backend == 'artifact-registry'
       shell: bash
@@ -67,4 +70,16 @@ runs:
         TOKEN: ${{ steps.auth.outputs.access_token }}
         PREFIX: ${{ steps.select.outputs.prefix }}
       run: |
-        printf '%s' "$TOKEN" | docker login "${PREFIX%%/*}" --username oauth2accesstoken --password-stdin
+        registry="${PREFIX%%/*}"
+        for attempt in 1 2 3 4; do
+          if printf '%s' "$TOKEN" | docker login "$registry" --username oauth2accesstoken --password-stdin; then
+            exit 0
+          fi
+          if [ "$attempt" -lt 4 ]; then
+            delay=$((5 * 2 ** (attempt - 1)))
+            echo "::warning::Logging in to ${registry} failed (attempt ${attempt} of 4); retrying in ${delay}s."
+            sleep "$delay"
+          fi
+        done
+        echo "::error::Could not log in to ${registry} after 4 attempts."
+        exit 1
