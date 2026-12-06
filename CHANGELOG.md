@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.49.0](https://github.com/archestra-ai/.github/compare/v1.48.1...v1.49.0) (2026-12-06)
+
+
+### Features
+
+* **actions:** add start-issue-triage, the shared step of every repository's issue-triage.yml ([#182](https://github.com/archestra-ai/.github/issues/182)) ([fb6b62d](https://github.com/archestra-ai/.github/commit/fb6b62d27366608dad17855057e224b7f16be0be))
+
 ## [1.48.1](https://github.com/archestra-ai/.github/compare/v1.48.0...v1.48.1) (2026-12-06)
 
 
