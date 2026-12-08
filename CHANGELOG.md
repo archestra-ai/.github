@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.50.0](https://github.com/archestra-ai/.github/compare/v1.49.0...v1.50.0) (2026-12-08)
+
+
+### Features
+
+* **supply-chain-policy:** lock Terraform providers and delay new provider releases ([#184](https://github.com/archestra-ai/.github/issues/184)) ([b83a62e](https://github.com/archestra-ai/.github/commit/b83a62e1446c94586573404e70a2729fa6326e2f))
+
 ## [1.49.0](https://github.com/archestra-ai/.github/compare/v1.48.1...v1.49.0) (2026-12-06)
 
 
