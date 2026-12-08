@@ -313,6 +313,22 @@ class ProcessTest(unittest.TestCase):
             [("PUT", "/repos/o/r/pulls/7/update-branch", {"expected_head_sha": "c" * 40})],
         )
 
+    def test_after_a_merge_into_the_same_branch_it_updates_instead(self):
+        # GitHub still reports "clean": the merge that moved the base is
+        # seconds old.
+        gh = FakeGitHub(rules=SQUASH_ONLY, mergeable_state="clean")
+        outcome = m.process(gh, m.SharedReleases(gh), "o/r", pull(), False, base_moved=True)
+        self.assertEqual(outcome.result, "updated")
+        self.assertEqual(
+            gh.writes,
+            [("PUT", "/repos/o/r/pulls/7/update-branch", {"expected_head_sha": "c" * 40})],
+        )
+
+    def test_a_merge_queue_branch_is_enqueued_even_after_a_merge(self):
+        gh = FakeGitHub(rules=SQUASH_ONLY + [{"type": "merge_queue"}])
+        outcome = m.process(gh, m.SharedReleases(gh), "o/r", pull(), False, base_moved=True)
+        self.assertEqual(outcome.result, "queued")
+
     def test_a_pin_that_is_not_the_release_commit_is_left_for_review(self):
         gh = FakeGitHub(rules=SQUASH_ONLY, head_tag_commit=OTHER)
         outcome = self.run_process(gh)

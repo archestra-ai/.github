@@ -33,8 +33,9 @@ that commit, so a push after the check makes GitHub refuse the write:
 - Every check run and commit status on that commit passed.
 
 Then it merges: through the merge queue where the base branch requires one,
-otherwise directly. A branch that is behind a base branch requiring
-up-to-date checks is updated first and merged by a later run, once its checks
+otherwise directly, one pull request per repository and run. A branch that is
+behind its base, including every other pull request of a repository it just
+merged into, is updated instead and merged by a later run, once its checks
 pass again.
 
 Environment: GH_TOKEN, an installation token of the App; DRY_RUN=1 reports
@@ -492,7 +493,15 @@ query($id: ID!) { node(id: $id) { ... on PullRequest { mergeQueueEntry { positio
 """
 
 
-def process(gh, releases: SharedReleases, repo: str, pull: dict, dry_run: bool) -> Outcome:
+def process(
+    gh, releases: SharedReleases, repo: str, pull: dict, dry_run: bool, base_moved: bool = False
+) -> Outcome:
+    """Check one pull request, then merge, enqueue or update it.
+
+    base_moved: this run already merged another pull request into the same
+    branch, so this one is behind it, whatever GitHub's cached merge state
+    says. Merging it now would fail where checks must be up to date.
+    """
     label = f"{repo}#{pull['number']}"
     try:
         head = verify(gh, releases, repo, pull)
@@ -504,7 +513,7 @@ def process(gh, releases: SharedReleases, repo: str, pull: dict, dry_run: bool) 
         detail = gh.get(f"/repos/{repo}/pulls/{pull['number']}")
         if detail["head"]["sha"] != head:
             return Outcome(label, "skipped", "its head moved while it was checked")
-        if not queue and detail.get("mergeable_state") == "behind":
+        if not queue and (base_moved or detail.get("mergeable_state") == "behind"):
             if dry_run:
                 return Outcome(label, "dry-run", "would update its branch")
             gh.request(
@@ -550,9 +559,12 @@ def run(gh, dry_run: bool) -> list[Outcome]:
         except ApiError as error:
             outcomes.append(Outcome(repo, "error", str(error)))
             continue
+        merged = False
         for pull in pulls:
             if is_candidate(pull, repository):
-                outcomes.append(process(gh, releases, repo, pull, dry_run))
+                outcome = process(gh, releases, repo, pull, dry_run, base_moved=merged)
+                merged = merged or outcome.result == "merged"
+                outcomes.append(outcome)
                 time.sleep(0.2)
     return outcomes
 

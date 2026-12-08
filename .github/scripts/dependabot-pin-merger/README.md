@@ -8,7 +8,7 @@ third-party actions included, still waits for a reviewer.
 ## How it runs
 
 - [`dependabot-pin-merger.yml`](../../workflows/dependabot-pin-merger.yml)
-  runs every hour (and on dispatch, with a dry-run option) from `main`.
+  runs every 15 minutes (and on dispatch, with a dry-run option) from `main`.
 - It signs in as the **Archestra Dependabot Pin Merger** GitHub App (ID
   `6114760`), whose ID and key live only in this repository's
   `dependabot-pin-merger` environment. Only `main` can deploy to it, with no
@@ -47,10 +47,11 @@ makes GitHub refuse the write. It merges only when all of these hold:
 - Every check run and commit status on the commit passed.
 
 Then it enqueues the pull request where the base branch requires the merge
-queue, and merges it directly elsewhere (squash when allowed). A branch that is
-behind a base branch requiring up-to-date checks is updated first, and merged
-by a later run once its checks pass again. A conflicting branch is left for
-Dependabot to rebase.
+queue (archestra), and merges it directly elsewhere (squash when allowed), at
+most one per repository and run. A branch that is behind its base, including
+every other pull request of a repository it just merged into, is updated
+instead, and merged by a later run once its checks pass again. A conflicting
+branch is left for Dependabot to rebase.
 
 The run's summary lists every pull request it looked at, with what it did or
 why it left the pull request for review.

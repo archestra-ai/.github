@@ -12,8 +12,11 @@ name: Dependabot Pin Merger
 # deploy to (archestra-ai/infra, github/org/environments.tf), so a pull
 # request cannot run this with the key.
 on:
+  # Every 15 minutes: a repository whose checks must be up to date takes one
+  # run to update each waiting pull request and another to merge it, one pull
+  # request at a time.
   schedule:
-    - cron: "23 * * * *"
+    - cron: "8/15 * * * *"
   workflow_dispatch:
     inputs:
       dry-run:
