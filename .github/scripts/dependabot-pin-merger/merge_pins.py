@@ -434,8 +434,11 @@ def is_candidate(pull: dict, repository: dict) -> bool:
     )
 
 
-def verify(gh, releases: SharedReleases, repo: str, pull: dict) -> str:
-    """Run every check on the pull request's head; return the head checked."""
+def verify(gh, releases: SharedReleases, repo: str, pull: dict) -> tuple[str, int]:
+    """Run every check on the pull request's head.
+
+    Returns the head checked, and how many commits of the base branch it lacks.
+    """
     if pull.get("draft"):
         raise Refused("is a draft")
     labels = {label["name"].lower() for label in pull.get("labels", [])}
@@ -468,14 +471,20 @@ def verify(gh, releases: SharedReleases, repo: str, pull: dict) -> str:
     for ref, commit in lock_moves:
         releases.check(ref, commit, LOCKFILE)
     check_commits(compare.get("commits", []))
-    return head
+    return head, int(compare.get("behind_by") or 0)
 
 
-def merge_settings(gh, repo: str, branch: str) -> tuple[bool, str]:
-    """Whether the branch requires the merge queue, and the merge method to use."""
+def merge_settings(gh, repo: str, branch: str) -> tuple[bool, str, bool]:
+    """Whether the branch requires the merge queue, the merge method to use, and
+    whether its required checks must run on a branch that is up to date."""
     rules = gh.get(f"/repos/{repo}/rules/branches/{urllib.parse.quote(branch, safe='')}")
     if any(rule["type"] == "merge_queue" for rule in rules):
-        return True, ""
+        return True, "", False
+    strict = any(
+        rule["type"] == "required_status_checks"
+        and rule.get("parameters", {}).get("strict_required_status_checks_policy")
+        for rule in rules
+    )
     allowed = {"merge", "squash", "rebase"}
     for rule in rules:
         if rule["type"] == "pull_request":
@@ -483,7 +492,7 @@ def merge_settings(gh, repo: str, branch: str) -> tuple[bool, str]:
     settings = gh.get(f"/repos/{repo}")
     for method in ("squash", "merge", "rebase"):
         if method in allowed and settings.get(f"allow_{method}_merge", True):
-            return False, method
+            return False, method, strict
     raise Refused("the repository allows no merge method")
 
 
@@ -505,13 +514,16 @@ def process(
     """Check one pull request, then merge, enqueue or update it.
 
     base_moved: this run already merged another pull request into the same
-    branch, so this one is behind it, whatever GitHub's cached merge state
-    says. Merging it now would fail where checks must be up to date.
+    branch, so this one is behind it.
+
+    Whether a branch is behind comes from the compare API, not GitHub's cached
+    mergeable_state: that lags a moved base by minutes, and merging a branch
+    that is behind fails where checks must be up to date.
     """
     label = f"{repo}#{pull['number']}"
     try:
-        head = verify(gh, releases, repo, pull)
-        queue, method = merge_settings(gh, repo, pull["base"]["ref"])
+        head, behind_by = verify(gh, releases, repo, pull)
+        queue, method, strict = merge_settings(gh, repo, pull["base"]["ref"])
         if queue:
             entry = gh.graphql(QUEUE_STATE, {"id": pull["node_id"]})["node"]["mergeQueueEntry"]
             if entry:
@@ -519,7 +531,10 @@ def process(
         detail = gh.get(f"/repos/{repo}/pulls/{pull['number']}")
         if detail["head"]["sha"] != head:
             return Outcome(label, "skipped", "its head moved while it was checked")
-        if not queue and (base_moved or detail.get("mergeable_state") == "behind"):
+        behind = (
+            base_moved or detail.get("mergeable_state") == "behind" or (strict and behind_by > 0)
+        )
+        if not queue and behind:
             if dry_run:
                 return Outcome(label, "dry-run", "would update its branch")
             gh.request(
