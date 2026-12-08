@@ -13,15 +13,30 @@ third-party actions included, still waits for a reviewer.
   `6114760`), whose ID and key live only in this repository's
   `dependabot-pin-merger` environment. Only `main` can deploy to it, with no
   admin bypass (archestra-ai/infra, `github/org/environments.tf`).
-- The App is installed only on the repositories that pin this one:
-  archestra, OpenAPPA, terraform-provider-archestra, infra, .github,
-  release-publisher, logs-analyser and website. It has contents, pull
-  requests, workflows and merge queues write, and checks and statuses read.
-  The workflow scopes its token to the same list: to cover a new repository,
-  add it to both.
+- The App is installed only on archestra, OpenAPPA,
+  terraform-provider-archestra, release-publisher, logs-analyser and website.
+  It has contents, pull requests, workflows and merge queues write, and checks
+  and statuses read. The workflow scopes its token to the same list: to cover
+  a new repository, add it to both.
 - Its bypass of "CI and release paths need a second approval" (and OpenAPPA's
   ruleset of the same name) is set in archestra-ai/infra,
   `github/org/required_reviewers.tf`. Nothing else holds its key.
+
+## Where it does not run
+
+The App skips a review, so its key is worth as much as an unreviewed merge
+into every repository it covers. It is kept out of two:
+
+- **archestra-ai/infra**: a merge there applies Terraform with
+  organization-wide credentials.
+- **archestra-ai/.github** (this repository): a merge here can publish the
+  shared code that the other repositories' pins then move to, and this tool
+  would move them.
+
+Their pin bumps keep their human review. `merge_pins.py` refuses both
+(`EXCLUDED_REPOS`) whatever the installation says, the App is not installed
+on either, and infra's own review rule does not list it as a bypass. Do not add
+them back.
 
 ## What it merges
 

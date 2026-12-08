@@ -11,6 +11,13 @@ name: Dependabot Pin Merger
 # key live only in the dependabot-pin-merger environment, which only main can
 # deploy to (archestra-ai/infra, github/org/environments.tf), so a pull
 # request cannot run this with the key.
+#
+# Not in archestra-ai/infra or this repository, by design: the App can merge
+# without a review, so whoever held its key could merge into the repositories
+# it covers. In infra that would apply Terraform with organization-wide
+# credentials, and here it would publish the shared code itself. Their pin
+# bumps keep their human review; the script refuses both, and the App is not
+# installed on them. Keep it that way.
 on:
   # Every 15 minutes: a repository whose checks must be up to date takes one
   # run to update each waiting pull request and another to merge it, one pull
@@ -45,8 +52,9 @@ jobs:
         with:
           persist-credentials: false
       # The repositories whose Dependabot pull requests it merges: those that
-      # pin this one. The App is installed on exactly these; a repository
-      # added here must also be added to the installation.
+      # pin this one, except infra and this repository (above). The App is
+      # installed on exactly these; a repository added here must also be added
+      # to the installation.
       - name: Create GitHub App token
         id: token
         uses: actions/create-github-app-token@v3.4.0
@@ -55,7 +63,7 @@ jobs:
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: >-
-            archestra,OpenAPPA,terraform-provider-archestra,infra,.github,release-publisher,logs-analyser,website
+            archestra,OpenAPPA,terraform-provider-archestra,release-publisher,logs-analyser,website
           permission-contents: write
           permission-pull-requests: write
           permission-workflows: write
