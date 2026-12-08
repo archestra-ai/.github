@@ -138,6 +138,7 @@ class DependabotTests(PolicyTest):
             ".github/workflows/ci.yml": WORKFLOW,
             "Dockerfile": "FROM scratch\n",
             "infra/main.tf": "terraform {}\n",
+            "infra/.terraform.lock.hcl": "# lock\n",
             ".github/dependabot.yml": dependabot(ACTIONS_UPDATES),
         }
         self.assertEqual(self.failures(files), [])
@@ -367,6 +368,70 @@ class CargoTests(PolicyTest):
         files = self.ci("echo\n")
         files[".github/workflows/ci.yml"] = workflow
         self.assertEqual(self.check(files), [])
+
+
+class TerraformTests(PolicyTest):
+    MAIN = 'resource "null_resource" "x" {}\n'
+
+    def test_root_without_lock_file_fails(self):
+        failures = self.failures({"gcp/main.tf": self.MAIN})
+        self.assertFinding(failures, "gcp/.terraform.lock.hcl", "no committed .terraform.lock.hcl")
+
+    def test_root_with_lock_file_passes(self):
+        self.assertEqual(
+            self.failures({"gcp/main.tf": self.MAIN, "gcp/.terraform.lock.hcl": "# lock\n"}), []
+        )
+
+    def test_local_modules_and_examples_need_no_lock_file(self):
+        failures = self.failures(
+            {
+                "gcp/main.tf": 'module "db" {\n  source = "../modules/db"\n}\n',
+                "gcp/.terraform.lock.hcl": "# lock\n",
+                "modules/db/main.tf": self.MAIN,
+                "gcp/tests/setup/main.tf": self.MAIN,
+                "gcp/tests/x.tftest.hcl": 'run "setup" {\n  module {\n    source = "./tests/setup"\n  }\n}\n',
+                "examples/basic/main.tf": self.MAIN,
+            }
+        )
+        self.assertEqual(failures, [])
+
+    def test_init_without_readonly_lock_file_fails(self):
+        failures = self.failures(
+            {".github/workflows/tf.yml": "on: pull_request\njobs:\n  plan:\n    runs-on: ubuntu-latest\n"
+             "    steps:\n      - run: terraform -chdir=gcp init -input=false\n"}
+        )
+        self.assertFinding(failures, ".github/workflows/tf.yml", "may add providers or versions")
+
+    def test_init_upgrade_fails(self):
+        failures = self.failures(
+            {".github/workflows/tf.yml": "on: pull_request\njobs:\n  plan:\n    runs-on: ubuntu-latest\n"
+             "    steps:\n      - run: tofu init -upgrade\n"}
+        )
+        self.assertFinding(failures, ".github/workflows/tf.yml", "upgrades providers past")
+
+    def test_readonly_init_passes(self):
+        failures = self.failures(
+            {".github/workflows/tf.yml": "on: pull_request\njobs:\n  plan:\n    runs-on: ubuntu-latest\n"
+             "    steps:\n      - run: terraform -chdir=\"$ROOT\" init -backend=false -lockfile=readonly\n"}
+        )
+        self.assertFalse([f for f in failures if "init" in f.message])
+
+    def test_setup_terraform_needs_an_exact_version(self):
+        workflow = "on: pull_request\njobs:\n  plan:\n    runs-on: ubuntu-latest\n    steps:\n{steps}"
+        cases = {
+            "      - uses: hashicorp/setup-terraform@v4.0.1\n": "the newest release",
+            "      - uses: hashicorp/setup-terraform@v4.0.1\n        with:\n          terraform_version: ~1.13\n": "`~1.13`",
+            "      - uses: opentofu/setup-opentofu@v1\n        with:\n          tofu_version: latest\n": "`latest`",
+        }
+        for steps, text in cases.items():
+            with self.subTest(text=text):
+                failures = self.failures({".github/workflows/tf.yml": workflow.format(steps=steps)})
+                self.assertFinding(failures, ".github/workflows/tf.yml", text)
+        for version in ("1.13.4", "${{ env.TF_VERSION }}"):
+            steps = f"      - uses: hashicorp/setup-terraform@v4.0.1\n        with:\n          terraform_version: '{version}'\n"
+            with self.subTest(version=version):
+                failures = self.failures({".github/workflows/tf.yml": workflow.format(steps=steps)})
+                self.assertFalse([f for f in failures if "setup-terraform" in f.message])
 
 
 class UvTests(PolicyTest):

@@ -74,6 +74,7 @@ def check_repository(root: Path) -> list[Finding]:
     findings += check_yarn(repo)
     findings += check_bun(repo)
     findings += check_cargo(repo)
+    findings += check_terraform(repo)
     findings += check_uv(repo)
     findings += check_scripts(repo)
     findings += check_base_images(repo)
@@ -663,6 +664,112 @@ def shell_commands(script: str) -> list[str]:
 
 
 # =============================================================================
+# Terraform and OpenTofu
+# =============================================================================
+
+
+def check_terraform(repo: Repository) -> list[Finding]:
+    findings = []
+    for directory in terraform_roots(repo):
+        lockfile = join(directory, ".terraform.lock.hcl")
+        if not repo.has(lockfile):
+            findings.append(
+                Finding(
+                    FAIL,
+                    lockfile,
+                    f"Terraform root {directory or '/'} has no committed .terraform.lock.hcl, "
+                    "so every `init` installs the newest provider versions its constraints allow.",
+                    "Run `terraform init` in it and commit .terraform.lock.hcl (remove it from "
+                    ".gitignore if listed). A directory that is only ever used as a module: "
+                    "call it with a local `source` from a root, or move it under `examples/`.",
+                )
+            )
+    findings += check_terraform_setup_versions(repo)
+    return findings
+
+
+def terraform_roots(repo: Repository) -> list[str]:
+    """Directories Terraform runs in: those holding `.tf` files that no other
+    configuration calls as a local module (`source = "./..."`). Examples are
+    documentation readers copy, so they are not roots here."""
+    directories = {parent(p) for p in repo.files if p.endswith(".tf")}
+    called = set()
+    for path in repo.files:
+        if not path.endswith((".tf", ".tftest.hcl")):
+            continue
+        # `terraform test` resolves a test's module sources from the module
+        # under test, which holds the file or its `tests/` directory.
+        base = parent(path)
+        if path.endswith(".tftest.hcl") and name(base) == "tests":
+            base = parent(base)
+        for match in LOCAL_MODULE_SOURCE.finditer(repo.text(path)):
+            called.add(normalize_path(join(base, match.group(1))))
+    return sorted(
+        d for d in directories if d not in called and "examples" not in PurePosixPath(d).parts
+    )
+
+
+def normalize_path(path: str) -> str:
+    value = os.path.normpath(path).replace(os.sep, "/")
+    return "" if value == "." else value
+
+
+LOCAL_MODULE_SOURCE = re.compile(r'^\s*source\s*=\s*"(\.\.?/[^"]*)"', re.MULTILINE)
+
+
+def check_terraform_setup_versions(repo: Repository) -> list[Finding]:
+    """`hashicorp/setup-terraform` and `opentofu/setup-opentofu` install the
+    newest release when no version is given."""
+    findings = []
+    for path in sorted(workflow_files(repo)):
+        try:
+            document = repo.yaml(path)
+        except ParseError:
+            continue
+        for step in action_steps(document):
+            uses = step.get("uses")
+            action = uses.split("@", 1)[0].lower() if isinstance(uses, str) else ""
+            if action not in TERRAFORM_SETUP_ACTIONS:
+                continue
+            key = TERRAFORM_SETUP_ACTIONS[action]
+            inputs = step.get("with") if isinstance(step.get("with"), dict) else {}
+            version = inputs.get(key)
+            if isinstance(version, str) and "${{" in version:
+                continue  # set elsewhere; the expression's source is checked there
+            if not EXACT_VERSION.fullmatch(str(version or "").strip()):
+                findings.append(
+                    Finding(
+                        FAIL,
+                        path,
+                        f"`uses: {uses}` installs {'the newest release' if version is None else f'`{version}`'}, "
+                        "not an exact version, so a new release runs without review.",
+                        f"Set `with: {{{key}: 1.2.3}}` to an exact version.",
+                    )
+                )
+    return findings
+
+
+def action_steps(document: object) -> list[dict]:
+    steps = []
+    if isinstance(document, dict):
+        if isinstance(document.get("uses"), str):
+            steps.append(document)
+        for value in document.values():
+            steps.extend(action_steps(value))
+    elif isinstance(document, list):
+        for item in document:
+            steps.extend(action_steps(item))
+    return steps
+
+
+TERRAFORM_SETUP_ACTIONS = {
+    "hashicorp/setup-terraform": "terraform_version",
+    "opentofu/setup-opentofu": "tofu_version",
+}
+EXACT_VERSION = re.compile(r"v?\d+\.\d+\.\d+(?:-[\w.]+)?")
+
+
+# =============================================================================
 # Python (uv)
 # =============================================================================
 
@@ -1093,6 +1200,19 @@ CI_INSTALL_RULES = (
         FAIL,
         "lets Yarn rewrite the lockfile, so CI may resolve versions it does not pin.",
         "Drop the flag and commit the updated yarn.lock.",
+    ),
+    (
+        re.compile(r"(?:^|[\s;&|(])(?:terraform|tofu)\s+(?:-\S+\s+)*init\b.*\s-upgrade\b"),
+        FAIL,
+        "upgrades providers past .terraform.lock.hcl, so CI installs whatever was released last.",
+        "Drop `-upgrade` and add `-lockfile=readonly`. Upgrade providers locally and commit the "
+        "updated lock file.",
+    ),
+    (
+        re.compile(r"^(?!.*\s-lockfile=readonly\b).*(?:^|[\s;&|(])(?:terraform|tofu)\s+(?:-\S+\s+)*init\b"),
+        FAIL,
+        "may add providers or versions .terraform.lock.hcl does not pin.",
+        "Add `-lockfile=readonly`, so `init` fails instead of changing the lock file.",
     ),
     (
         # A project install (no package arguments): `npm ci` installs exactly

@@ -94,6 +94,34 @@ jobs:
           python3 ../.org-github/actions/cargo-release-age/check-cargo-release-age.py \
             --base-ref "$BASE_SHA" --all-lockfiles
 
+      # Terraform has no release-age setting either. The same comparison for
+      # every tracked .terraform.lock.hcl: a provider version new since the base
+      # commit must have been published at least seven days ago, so a release
+      # cut with stolen signing keys is not adopted before anyone notices.
+      - name: Check new Terraform provider release ages
+        if: ${{ !cancelled() }}
+        working-directory: target
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          GH_TOKEN: ${{ github.token }}
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: ""
+          GIT_CONFIG_KEY_1: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_1: '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
+        run: |
+          if [ -z "$(git ls-files -- '*.terraform.lock.hcl')" ]; then
+            echo "No .terraform.lock.hcl; skipped."
+            exit 0
+          fi
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::No base commit to compare .terraform.lock.hcl files with."
+            exit 1
+          fi
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          python3 ../.org-github/actions/terraform-release-age/check-terraform-release-age.py \
+            --base-ref "$BASE_SHA" --all-lockfiles
+
       # Every image a Dockerfile pulls must verify with its publisher's
       # signature, or be listed as unsigned in base-images.toml (see "Base
       # image signatures" in the README). Only references new since the base
