@@ -68,6 +68,8 @@ This keeps the scan policy consistent across repositories and avoids per-reposit
 - [Cargo Release Age](actions/cargo-release-age/README.md): enforces a seven-day
   minimum publication age for newly introduced crates.io versions. Consumers pin
   the action to a reviewed commit; the checker and behavior tests live here.
+- [Terraform Release Age](actions/terraform-release-age/README.md): the same
+  seven-day minimum for newly locked Terraform and OpenTofu provider versions.
 
 ## Release Please
 

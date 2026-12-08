@@ -23,11 +23,15 @@ not block.
 | `packageManager` does not pin a pnpm older than 10.16.0, which ignores `minimumReleaseAge` | fail |
 | Every Cargo workspace (and package outside one) commits `Cargo.lock` | fail |
 | `cargo install` in workflows and composite actions uses `--locked` | fail |
+| Every Terraform root (a directory of `.tf` files no other configuration calls as a local module, outside `examples/`) commits `.terraform.lock.hcl` | fail |
+| `terraform init` and `tofu init` in workflows, composite actions and Dockerfiles use `-lockfile=readonly` and never `-upgrade` | fail |
+| `hashicorp/setup-terraform` and `opentofu/setup-opentofu` set `terraform_version`/`tofu_version` to an exact version (they install the newest release otherwise) | fail |
 | `cargo build`, `test`, `clippy`, `run`, `check` and the like use `--locked` (or `--frozen`) | warn |
 | npm projects set `min-release-age=7` and `ignore-scripts=true` in `.npmrc`; Yarn sets `npmMinimalAgeGate: 7d`; Bun sets `install.minimumReleaseAge` | warn |
 | uv projects set a relative `exclude-newer` of 7 days or more | warn |
 | `minimumReleaseAgeExclude` lists exact versions (`name@1.2.3`), not bare names or patterns | warn |
 | Newly locked crates.io versions in any `Cargo.lock` are at least 7 days old (see [Cargo release age](#cargo-release-age)) | fail |
+| Newly locked provider versions in any `.terraform.lock.hcl` are at least 7 days old (see [Terraform release age](#terraform-release-age)) | fail |
 | No floating `:latest`/`@latest` reference (images, `npx`, `go install` and the like) without an allow marker | fail* |
 | Remote downloads (`curl`, `wget`, `helm plugin install`) are followed by a checksum or signature check, or carry an allow marker | fail* |
 | No remote script piped into a shell or interpreter (`curl ... \| sh`, `bash <(curl ...)`) | fail* |
@@ -169,6 +173,31 @@ is seven days old.
 A repository that wants this before building Rust in its own CI (say, on a
 self-hosted runner) can still run that action as the first step of the build
 job.
+
+## Terraform release age
+
+Terraform has no release-age setting, and Dependabot's `cooldown` covers only
+the pull requests Dependabot opens: `terraform init -upgrade` on a laptop picks
+up a provider released an hour ago, and the lock file it writes looks like any
+other. In December 2026 attackers took HashiCorp's release-signing keys and
+Terraform Registry token from its CI, so a backdoored provider could have been
+signed and published as the real one. Seven days is the window in which such a
+release is usually found and pulled.
+
+The workflow compares every tracked `.terraform.lock.hcl` with the pull
+request's or merge group's base commit and looks up when each newly locked
+provider version was published, on the Terraform Registry or the OpenTofu
+Registry; one younger than seven days fails. A new lock file is checked in
+full. Providers from another registry fail closed. Our own providers
+(`archestra-ai/*`) are exempt: we publish and sign them ourselves. It uses
+[`actions/terraform-release-age`](../actions/terraform-release-age), whose
+README lists how to exempt an urgent security release. Rerun the check once a
+blocked version is seven days old.
+
+The other Terraform rules keep that lock file authoritative: every root commits
+one, CI runs `init -lockfile=readonly` so it installs exactly the locked
+versions and hashes, and the Terraform binary itself is pinned to an exact
+version.
 
 ## Workflow lockfile
 
@@ -322,10 +351,12 @@ python3 tests/run_python_tests.py supply-chain-policy
 
 `--json` prints the findings as JSON. The exit status is 1 when any rule fails.
 Only files tracked by Git are checked when the path is the root of a Git
-checkout. The Cargo release-age step runs separately; from the repository under
+checkout. The Cargo and Terraform release-age steps run separately; from the repository under
 check, with its base branch fetched:
 
 ```sh
 python3 /path/to/.github/actions/cargo-release-age/check-cargo-release-age.py \
+  --base-ref origin/main --all-lockfiles
+python3 /path/to/.github/actions/terraform-release-age/check-terraform-release-age.py \
   --base-ref origin/main --all-lockfiles
 ```
