@@ -59,7 +59,9 @@ makes GitHub refuse the write. It merges only when all of these hold:
   release, not a prerelease.
 - Every commit is GitHub-verified, and is Dependabot's or a merge commit (an
   "Update branch").
-- Every check run and commit status on the commit passed.
+- Every check run and commit status on the commit passed. Of a workflow that
+  ran more than once on the commit, only the newest run counts: concurrency
+  cancels the older ones.
 
 Then it enqueues the pull request where the base branch requires the merge
 queue (archestra), and merges it directly elsewhere (squash when allowed), at

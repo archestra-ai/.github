@@ -398,6 +398,27 @@ def check_commits(commits: list[dict]) -> None:
             raise Refused(f"commit {sha} is neither Dependabot's nor a merge from the base branch")
 
 
+def current_check_runs(check_runs: list[dict], workflow_runs: list[dict]) -> list[dict]:
+    """Drop the check runs of superseded GitHub Actions runs.
+
+    Two events on one commit (a pull request opened and labeled) start the same
+    workflow twice, and its concurrency group cancels the older run. Only the
+    newest run of each workflow counts, as on the pull request page; the older
+    one's cancelled jobs, some with matrix names never expanded, do not.
+    """
+    newest: dict[int, dict] = {}
+    for run in workflow_runs:
+        kept = newest.get(run["workflow_id"])
+        if kept is None or run["id"] > kept["id"]:
+            newest[run["workflow_id"]] = run
+    superseded = {
+        run["check_suite_id"] for run in workflow_runs if newest[run["workflow_id"]] is not run
+    }
+    return [
+        run for run in check_runs if (run.get("check_suite") or {}).get("id") not in superseded
+    ]
+
+
 def check_state(check_runs: list[dict], combined_status: dict) -> str:
     """'passed', 'pending' or 'failed' for every check on the commit."""
     state = "passed"
@@ -545,7 +566,10 @@ def process(
             return Outcome(label, "updated", "branch updated; a later run merges it once checks pass")
         if detail.get("mergeable_state") == "dirty":
             raise Refused("conflicts with its base branch; Dependabot rebases it")
-        runs = gh.paginate(f"/repos/{repo}/commits/{head}/check-runs?per_page=100", key="check_runs")
+        runs = current_check_runs(
+            gh.paginate(f"/repos/{repo}/commits/{head}/check-runs?per_page=100", key="check_runs"),
+            gh.paginate(f"/repos/{repo}/actions/runs?head_sha={head}&per_page=100", key="workflow_runs"),
+        )
         state = check_state(runs, gh.get(f"/repos/{repo}/commits/{head}/status"))
         if state == "failed":
             raise Refused("a check failed")

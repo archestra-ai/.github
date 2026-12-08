@@ -214,6 +214,36 @@ class CommitsAndChecksTest(unittest.TestCase):
         self.assertEqual(m.check_state([ok], {"state": "pending", "total_count": 1}), "pending")
         self.assertEqual(m.check_state([ok], {"state": "failure", "total_count": 1}), "failed")
 
+    def test_a_superseded_workflow_run_does_not_count(self):
+        # archestra#11894: "Platform E2E Tests" ran three times on one commit;
+        # concurrency cancelled two, the third passed.
+        workflow_runs = [
+            {"id": 1, "workflow_id": 9, "check_suite_id": 101},
+            {"id": 3, "workflow_id": 9, "check_suite_id": 103},
+            {"id": 2, "workflow_id": 8, "check_suite_id": 102},
+        ]
+        check_runs = [
+            {"status": "completed", "conclusion": "cancelled", "check_suite": {"id": 101}},
+            {"status": "completed", "conclusion": "success", "check_suite": {"id": 103}},
+            {"status": "completed", "conclusion": "success", "check_suite": {"id": 102}},
+            {"status": "completed", "conclusion": "success", "check_suite": {"id": 555}},
+        ]
+        current = m.current_check_runs(check_runs, workflow_runs)
+        self.assertEqual([run["check_suite"]["id"] for run in current], [103, 102, 555])
+        self.assertEqual(m.check_state(current, {"total_count": 0}), "passed")
+
+    def test_the_newest_workflow_run_failing_still_fails(self):
+        workflow_runs = [
+            {"id": 1, "workflow_id": 9, "check_suite_id": 101},
+            {"id": 3, "workflow_id": 9, "check_suite_id": 103},
+        ]
+        check_runs = [
+            {"status": "completed", "conclusion": "success", "check_suite": {"id": 101}},
+            {"status": "completed", "conclusion": "failure", "check_suite": {"id": 103}},
+        ]
+        current = m.current_check_runs(check_runs, workflow_runs)
+        self.assertEqual(m.check_state(current, {"total_count": 0}), "failed")
+
 
 class FakeGitHub:
     """Answers the calls process() makes for one pull request, and records writes."""
@@ -257,6 +287,8 @@ class FakeGitHub:
         return self.raw[path]
 
     def paginate(self, path, key=None):
+        if path.startswith(f"/repos/o/r/actions/runs?head_sha={self.head}"):
+            return []
         assert path.startswith(f"/repos/o/r/commits/{self.head}/check-runs")
         return self.runs
 
