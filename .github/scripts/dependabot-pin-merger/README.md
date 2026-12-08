@@ -22,6 +22,15 @@ third-party actions included, still waits for a reviewer.
   ruleset of the same name) is set in archestra-ai/infra,
   `github/org/required_reviewers.tf`. Nothing else holds its key.
 
+## Merge queues
+
+GitHub's merge queue does not honor the App's pull-request bypass of a review
+rule: enqueueing a pull request that needs an approval fails with "Waiting on
+required approvals". So in a repository whose default branch requires the
+merge queue (archestra), a pin bump still needs a Core approval; the run lists
+it as left for review, and once someone approves it, a later run enqueues it.
+The App never merges around the queue.
+
 ## Where it does not run
 
 The App skips a review, so its key is worth as much as an unreviewed merge

@@ -578,7 +578,15 @@ def process(
         if dry_run:
             return Outcome(label, "dry-run", "would " + ("enqueue it" if queue else f"{method}-merge it"))
         if queue:
-            gh.graphql(ENQUEUE, {"id": pull["node_id"], "head": head})
+            try:
+                gh.graphql(ENQUEUE, {"id": pull["node_id"], "head": head})
+            except ApiError as error:
+                # The merge queue does not honor the App's pull-request bypass
+                # of a review rule (README, "Merge queues"), so a pin bump that
+                # needs one there waits for a reviewer, as any other would.
+                if "required approval" in str(error).lower():
+                    raise Refused("needs a review: the merge queue ignores the App's bypass") from error
+                raise
             return Outcome(label, "queued", f"enqueued at {head[:12]}")
         gh.request(
             "PUT",

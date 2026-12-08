@@ -252,6 +252,7 @@ class FakeGitHub:
         self, *, rules, mergeable_state="clean", lock=True, head_tag_commit=NEW, runs=None, behind_by=0
     ):
         self.writes = []
+        self.enqueue_error = None
         self.head = "c" * 40
         files = [{"filename": ".github/workflows/release.yml", "status": "modified", "patch": WORKFLOW_PATCH}]
         if lock:
@@ -297,6 +298,8 @@ class FakeGitHub:
         return None, ""
 
     def graphql(self, query, variables):
+        if "enqueuePullRequest" in query and self.enqueue_error:
+            raise m.ApiError(200, self.enqueue_error)
         if "enqueuePullRequest" in query:
             self.writes.append(("enqueue", variables["id"], variables["head"]))
             return {"enqueuePullRequest": {"mergeQueueEntry": {"position": 1}}}
@@ -373,6 +376,19 @@ class ProcessTest(unittest.TestCase):
     def test_merges_a_branch_that_is_behind_where_checks_need_not_be_up_to_date(self):
         gh = FakeGitHub(rules=SQUASH_ONLY, mergeable_state="clean", behind_by=3)
         self.assertEqual(self.run_process(gh).result, "merged")
+
+    def test_a_review_the_merge_queue_requires_leaves_it_for_review(self):
+        # archestra#11894: the queue does not honor the App's bypass.
+        gh = FakeGitHub(rules=SQUASH_ONLY + [{"type": "merge_queue"}])
+        gh.enqueue_error = "Pull request Waiting on required approvals from 1 team."
+        outcome = self.run_process(gh)
+        self.assertEqual(outcome.result, "left for review")
+        self.assertIn("merge queue", outcome.detail)
+
+    def test_other_enqueue_errors_are_errors(self):
+        gh = FakeGitHub(rules=SQUASH_ONLY + [{"type": "merge_queue"}])
+        gh.enqueue_error = "Something went wrong"
+        self.assertEqual(self.run_process(gh).result, "error")
 
     def test_a_merge_queue_branch_is_enqueued_even_after_a_merge(self):
         gh = FakeGitHub(rules=SQUASH_ONLY + [{"type": "merge_queue"}])
