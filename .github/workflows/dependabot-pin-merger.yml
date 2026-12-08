@@ -1,0 +1,66 @@
+name: Dependabot Pin Merger
+
+# Merges Dependabot pull requests, in every repository the Archestra
+# Dependabot Pin Merger App is installed on, that only move pins of this
+# repository's workflows and actions to a published release. Everything
+# else, third-party actions included, still waits for a reviewer. The checks
+# are in .github/scripts/dependabot-pin-merger/ (its README).
+#
+# The App bypasses "CI and release paths need a second approval" for these
+# merges (archestra-ai/infra, github/org/required_reviewers.tf). Its ID and
+# key live only in the dependabot-pin-merger environment, which only main can
+# deploy to (archestra-ai/infra, github/org/environments.tf), so a pull
+# request cannot run this with the key.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Report what it would merge, without writing.
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: dependabot-pin-merger
+  # Never cancel: a run may be between updating a branch and reporting it.
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    name: Merge Dependabot pin bumps
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: dependabot-pin-merger
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # The repositories whose Dependabot pull requests it merges: those that
+      # pin this one. The App is installed on exactly these; a repository
+      # added here must also be added to the installation.
+      - name: Create GitHub App token
+        id: token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: >-
+            archestra,OpenAPPA,terraform-provider-archestra,infra,.github,release-publisher,logs-analyser,website
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+          permission-merge-queues: write
+          permission-checks: read
+          permission-statuses: read
+      - name: Merge eligible pull requests
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          DRY_RUN: ${{ inputs.dry-run && '1' || '' }}
+        run: python3 .github/scripts/dependabot-pin-merger/merge_pins.py
