@@ -218,7 +218,9 @@ class CommitsAndChecksTest(unittest.TestCase):
 class FakeGitHub:
     """Answers the calls process() makes for one pull request, and records writes."""
 
-    def __init__(self, *, rules, mergeable_state="clean", lock=True, head_tag_commit=NEW, runs=None):
+    def __init__(
+        self, *, rules, mergeable_state="clean", lock=True, head_tag_commit=NEW, runs=None, behind_by=0
+    ):
         self.writes = []
         self.head = "c" * 40
         files = [{"filename": ".github/workflows/release.yml", "status": "modified", "patch": WORKFLOW_PATCH}]
@@ -229,6 +231,7 @@ class FakeGitHub:
                 "files": files,
                 "merge_base_commit": {"sha": "b" * 40},
                 "commits": [commit(self.head)],
+                "behind_by": behind_by,
             },
             "/repos/archestra-ai/.github/releases/tags/v1.46.2": {"draft": False, "prerelease": False},
             "/repos/archestra-ai/.github/git/ref/tags/v1.46.2": {
@@ -283,6 +286,7 @@ def pull(**overrides):
 
 
 SQUASH_ONLY = [{"type": "pull_request", "parameters": {"allowed_merge_methods": ["squash"]}}]
+UP_TO_DATE = [{"type": "required_status_checks", "parameters": {"strict_required_status_checks_policy": True}}]
 
 
 class ProcessTest(unittest.TestCase):
@@ -323,6 +327,20 @@ class ProcessTest(unittest.TestCase):
             gh.writes,
             [("PUT", "/repos/o/r/pulls/7/update-branch", {"expected_head_sha": "c" * 40})],
         )
+
+    def test_updates_a_branch_behind_by_compare_even_if_github_says_clean(self):
+        # OpenAPPA: main moved minutes ago and mergeable_state still says clean.
+        gh = FakeGitHub(rules=SQUASH_ONLY + UP_TO_DATE, mergeable_state="clean", behind_by=1)
+        outcome = self.run_process(gh)
+        self.assertEqual(outcome.result, "updated")
+        self.assertEqual(
+            gh.writes,
+            [("PUT", "/repos/o/r/pulls/7/update-branch", {"expected_head_sha": "c" * 40})],
+        )
+
+    def test_merges_a_branch_that_is_behind_where_checks_need_not_be_up_to_date(self):
+        gh = FakeGitHub(rules=SQUASH_ONLY, mergeable_state="clean", behind_by=3)
+        self.assertEqual(self.run_process(gh).result, "merged")
 
     def test_a_merge_queue_branch_is_enqueued_even_after_a_merge(self):
         gh = FakeGitHub(rules=SQUASH_ONLY + [{"type": "merge_queue"}])
