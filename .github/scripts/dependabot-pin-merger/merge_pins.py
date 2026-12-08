@@ -63,6 +63,11 @@ DEPENDABOT = "dependabot[bot]"
 BRANCH_PREFIX = "dependabot/github_actions/"
 LOCKFILE = ".github/workflows/actions.lock"
 HOLD_LABELS = {"do-not-merge", "do not merge", "hold", "on hold", "wip"}
+# Never merged here, even if the App is installed on them: a merge into infra
+# applies Terraform with organization-wide credentials, and a merge into this
+# repository can publish the very code every other repository's pins then move
+# to. Their pin bumps keep their human review (README, "Where it does not run").
+EXCLUDED_REPOS = {"archestra-ai/infra", SHARED_REPO}
 # GitHub's compare API lists at most 300 files; a longer diff is not checked.
 MAX_FILES = 300
 
@@ -421,7 +426,8 @@ class Outcome:
 
 def is_candidate(pull: dict, repository: dict) -> bool:
     return (
-        (pull.get("user") or {}).get("login") == DEPENDABOT
+        repository["full_name"] not in EXCLUDED_REPOS
+        and (pull.get("user") or {}).get("login") == DEPENDABOT
         and pull["head"]["ref"].startswith(BRANCH_PREFIX)
         and (pull["head"].get("repo") or {}).get("full_name") == repository["full_name"]
         and pull["base"]["ref"] == repository["default_branch"]

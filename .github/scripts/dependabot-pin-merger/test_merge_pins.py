@@ -363,6 +363,12 @@ class ProcessTest(unittest.TestCase):
         npm = pull(head={"sha": "c" * 40, "ref": "dependabot/npm_and_yarn/x", "repo": {"full_name": "o/r"}})
         self.assertFalse(m.is_candidate(npm, repository))
 
+    def test_infra_and_this_repository_are_never_candidates(self):
+        for name in ("archestra-ai/infra", "archestra-ai/.github"):
+            repository = {"full_name": name, "default_branch": "main"}
+            head = {"sha": "c" * 40, "ref": "dependabot/github_actions/x", "repo": {"full_name": name}}
+            self.assertFalse(m.is_candidate(pull(head=head), repository), name)
+
 
 if __name__ == "__main__":
     unittest.main()
