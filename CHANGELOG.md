@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.51.0](https://github.com/archestra-ai/.github/compare/v1.50.0...v1.51.0) (2026-12-10)
+
+
+### Features
+
+* **dependabot-pin-merger:** merge Dependabot bumps of this repository's pins without a second review ([#186](https://github.com/archestra-ai/.github/issues/186)) ([d78863a](https://github.com/archestra-ai/.github/commit/d78863a1e9db8cc8a31b50d2e57502e6e85e7eeb))
+
+
+### Bug Fixes
+
+* **cargo-release-age:** allow the patched serde_json 1.0.157 artifact ([#193](https://github.com/archestra-ai/.github/issues/193)) ([b403324](https://github.com/archestra-ai/.github/commit/b403324d9d7b09992fc82223e3ed616ee7fe6b83))
+* **dependabot-pin-merger:** ignore check runs of superseded workflow runs ([#191](https://github.com/archestra-ai/.github/issues/191)) ([5c6c796](https://github.com/archestra-ai/.github/commit/5c6c796a06650741dabc29db72c6cec3e4da182a))
+* **dependabot-pin-merger:** keep infra and this repository out ([#189](https://github.com/archestra-ai/.github/issues/189)) ([7dd3f55](https://github.com/archestra-ai/.github/commit/7dd3f55ab5e6ae5ef4552bd4a18cc69745ee5d9a))
+* **dependabot-pin-merger:** leave a pin bump the merge queue won't take for review ([#192](https://github.com/archestra-ai/.github/issues/192)) ([5017c12](https://github.com/archestra-ai/.github/commit/5017c12d017caee0b38e6077aac223bd6720d46f))
+* **dependabot-pin-merger:** tell a branch is behind from the compare API ([#190](https://github.com/archestra-ai/.github/issues/190)) ([afbce05](https://github.com/archestra-ai/.github/commit/afbce052b1da1787cf88228df06b79ba1ce496cd))
+* **dependabot-pin-merger:** update the other pull requests of a repository it just merged into ([#188](https://github.com/archestra-ai/.github/issues/188)) ([1febea5](https://github.com/archestra-ai/.github/commit/1febea53a31894adb770b7ac6a782720f649818f))
+
 ## [1.50.0](https://github.com/archestra-ai/.github/compare/v1.49.0...v1.50.0) (2026-12-08)
 
 
