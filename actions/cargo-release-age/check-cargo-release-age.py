@@ -186,6 +186,12 @@ IGNORED_DIRECTORIES = {
 # Temporary exceptions for exact crates.io artifacts needed for security updates.
 # Each entry pins a crate, version, and checksum until the release is seven days old.
 SECURITY_RELEASE_AGE_EXCEPTIONS = {
+    # First release that fixes RUSTSEC-2026-0649, -0650, and -0659 together.
+    (
+        "serde_json",
+        "1.0.157",
+        "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc",
+    ): datetime.fromisoformat("2026-12-14T03:08:15.108030+00:00"),
     # First patched release for RUSTSEC-2026-0592.
     (
         "url",
