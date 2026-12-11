@@ -23,7 +23,7 @@ runs:
       run: python3 "$ACTION_DIRECTORY/tunnel.py" check
     - name: Authenticate the review identity
       if: inputs.operation == 'start'
-      uses: archestra-ai/.github/actions/google-auth@99b17ffa24c69a6a7eb234de0e9ac266fb348320 # v1.46.1
+      uses: archestra-ai/.github/actions/google-auth@e8b60bbd2019f5c249e3abd668d5a3937e54a4d8 # v1.47.2
       with:
         service_account: archestra-review-ci@friendly-path-465518-r6.iam.gserviceaccount.com
         workload_identity_provider: projects/354887056155/locations/global/workloadIdentityPools/github-actions-pool/providers/github-actions-provider
