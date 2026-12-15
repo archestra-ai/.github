@@ -25,7 +25,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Use the review action's Node runtime
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
       # Every test_*.py in the repository, one unittest process per directory.

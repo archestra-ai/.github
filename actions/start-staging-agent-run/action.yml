@@ -39,7 +39,7 @@ runs:
   using: composite
   steps:
     - name: Authenticate to Google Cloud
-      uses: archestra-ai/.github/actions/google-auth@99b17ffa24c69a6a7eb234de0e9ac266fb348320 # v1.46.1
+      uses: archestra-ai/.github/actions/google-auth@e8b60bbd2019f5c249e3abd668d5a3937e54a4d8 # v1.47.2
       with:
         service_account: ${{ inputs.gcp-service-account }}
         workload_identity_provider: ${{ inputs.workload-identity-provider }}
