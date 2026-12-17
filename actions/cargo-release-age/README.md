@@ -42,6 +42,7 @@ Remove expired entries from the checker and this table during policy maintenance
 | `url` | `2.5.9` | [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592.html) | 2026-11-27 23:03:07.148548 |
 | `form_urlencoded` | `1.2.3` | Required dependency of `url 2.5.9` | 2026-11-27 23:02:49.484853 |
 | `serde_json` | `1.0.157` | [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html), [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html), [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659.html) | 2026-12-14 03:08:15.108030 |
+| `nitpicker-agent` | `0.8.0` | First-party: published by an Archestra engineer for archestra-ai/archestra#12467 | 2026-12-24 14:31:16.915965 |
 
 Exceptions apply only to the listed versions, registry, and checksums.
 Vulnerability checks still apply.

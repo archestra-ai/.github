@@ -204,6 +204,13 @@ SECURITY_RELEASE_AGE_EXCEPTIONS = {
         "1.2.3",
         "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e",
     ): datetime.fromisoformat("2026-11-27T23:02:49.484853+00:00"),
+    # Published by an Archestra engineer; adds the prompt-cache breakpoints the
+    # Dreamer's local runner needs (archestra-ai/archestra#12467).
+    (
+        "nitpicker-agent",
+        "0.8.0",
+        "b591fc04e1b1990a1e6c8c617a7e504030ce571e85ceee9ef65e1d23be695d1d",
+    ): datetime.fromisoformat("2026-12-24T14:31:16.915965+00:00"),
 }
 
 
