@@ -89,6 +89,32 @@ jobs:
   # Builds the pinned skopeo and copies an image index with zstd layers (the
   # form every Docker Hardened Images build takes) with its digest preserved,
   # which the runner's packaged skopeo refuses.
+  # The way the ruleset workflows (supply-chain-policy.yml, image-benchmark.yml)
+  # set it up: this repository checked out under .org-github, the action used
+  # from there. They run from main, so their own pull requests don't exercise it.
+  retry:
+    name: Retry
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          path: .org-github
+          sparse-checkout: actions/retry
+          persist-credentials: false
+      - name: Set up retry
+        uses: ./.org-github/actions/retry # zizmor: ignore[self-repository] tests the path the ruleset workflows use
+      - name: Use retry from PATH
+        run: |
+          retry git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" HEAD >/dev/null
+          [ "$(printf 'token' | retry --stdin cat)" = token ]
+          status=0
+          retry --attempts 2 --delay 0 sh -c 'exit 3' || status=$?
+          [ "$status" = 3 ]
+
   setup-skopeo:
     name: Set up skopeo
     runs-on: ubuntu-latest
