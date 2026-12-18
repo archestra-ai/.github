@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.53.0](https://github.com/archestra-ai/.github/compare/v1.52.0...v1.53.0) (2026-12-18)
+
+
+### Features
+
+* **actions:** add a retry action and retry transient network calls in shared checks ([#200](https://github.com/archestra-ai/.github/issues/200)) ([a3ee80d](https://github.com/archestra-ai/.github/commit/a3ee80d63e2828857a3d5c635fd84f3129f8b63c))
+
+
+### Dependencies
+
+* bump the github-actions-dependencies group across 6 directories with 5 updates ([#198](https://github.com/archestra-ai/.github/issues/198)) ([8328954](https://github.com/archestra-ai/.github/commit/8328954a9169b84c8da8aa5663a6dce100d4ae44))
+
 ## [1.52.0](https://github.com/archestra-ai/.github/compare/v1.51.0...v1.52.0) (2026-12-18)
 
 
