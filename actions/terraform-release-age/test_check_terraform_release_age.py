@@ -8,6 +8,7 @@ from contextlib import redirect_stdout
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 SPEC = importlib.util.spec_from_file_location(
     "check_terraform_release_age", Path(__file__).with_name("check-terraform-release-age.py")
@@ -44,10 +45,31 @@ class ReleaseAgeTests(unittest.TestCase):
     def setUp(self):
         policy.terraform_registry_versions.cache_clear()
         policy.opentofu_registry_versions.cache_clear()
+        sleep = patch.object(policy, "sleep")
+        self.sleep = sleep.start()
+        self.addCleanup(sleep.stop)
 
     def check(self, base, current, response):
         with patch.object(policy, "urlopen", return_value=response) as urlopen, redirect_stdout(io.StringIO()):
             return policy.check_versions(base, current, NOW), urlopen
+
+    def test_transient_registry_errors_are_retried_then_fail(self):
+        unavailable = HTTPError("https://registry.terraform.io", 502, "Bad Gateway", {}, None)
+        response = terraform_registry(("7.46.2", "2026-10-23T19:49:04Z"))
+        with patch.object(policy, "urlopen", side_effect=[TimeoutError("timed out"), response]) as fetch:
+            self.assertEqual(policy.check_versions("", lockfile((GOOGLE, "7.46.2")), NOW), [])
+        self.assertEqual(fetch.call_count, 2)
+        policy.terraform_registry_versions.cache_clear()
+        with patch.object(policy, "urlopen", side_effect=unavailable) as fetch, self.assertRaises(HTTPError):
+            policy.check_versions("", lockfile((GOOGLE, "7.46.3")), NOW)
+        self.assertEqual(fetch.call_count, len(policy.RETRY_DELAYS) + 1)
+
+    def test_a_missing_provider_is_not_retried(self):
+        missing = HTTPError("https://registry.terraform.io", 404, "Not Found", {}, None)
+        with patch.object(policy, "urlopen", side_effect=missing) as fetch, self.assertRaises(HTTPError):
+            policy.check_versions("", lockfile((GOOGLE, "7.46.2")), NOW)
+        self.assertEqual(fetch.call_count, 1)
+        self.sleep.assert_not_called()
 
     def test_new_version_younger_than_seven_days_fails(self):
         failures, _ = self.check(

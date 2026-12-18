@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# retry [--attempts N] [--delay SECONDS] [--stdin] [--] COMMAND [ARG...]
+#
+# Runs COMMAND until it succeeds, at most N times (default 3). After a failed
+# attempt it waits SECONDS (default 5), doubling the wait after each later
+# failure, and in the end exits with the status of COMMAND's last attempt.
+# --stdin reads standard input once and gives it to every attempt, for a
+# command that consumes it, such as `docker login --password-stdin`.
+#
+# For a command that fails now and then for reasons of its own surroundings: a
+# connection refused or reset, a registry timeout, a GitHub 5xx. Not for a
+# check whose failure is a finding: retrying that only delays the failure.
+#
+# Run it, or source it to define the `retry` function (needed when COMMAND
+# is a shell function of the caller's).
+
+retry() {
+  local attempts=3 delay=5 stdin=false input attempt status name
+
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --attempts) attempts="${2-}"; shift 2 || return 2 ;;
+      --delay) delay="${2-}"; shift 2 || return 2 ;;
+      --stdin) stdin=true; shift ;;
+      --) shift; break ;;
+      -*) echo "retry: unknown option $1" >&2; return 2 ;;
+      *) break ;;
+    esac
+  done
+  if [[ ! "$attempts" =~ ^[1-9][0-9]*$ || ! "$delay" =~ ^[0-9]+$ ]]; then
+    echo "retry: --attempts takes a positive whole number, --delay a whole number of seconds" >&2
+    return 2
+  fi
+  if [ "$#" -eq 0 ]; then
+    echo "usage: retry [--attempts N] [--delay SECONDS] [--stdin] [--] COMMAND [ARG...]" >&2
+    return 2
+  fi
+  name="$1${2:+ $2}"
+  if [ "$stdin" = true ]; then
+    # The trailing x keeps the input's own final newlines.
+    input="$(cat; printf x)"
+    input="${input%x}"
+  fi
+
+  for ((attempt = 1; ; attempt++)); do
+    if [ "$stdin" = true ]; then
+      "$@" < <(printf '%s' "$input") && return 0
+    else
+      "$@" && return 0
+    fi
+    status=$?
+    if [ "$attempt" -ge "$attempts" ]; then
+      echo "retry: $name failed $attempts times (exit $status); giving up." >&2
+      return "$status"
+    fi
+    if [ "${GITHUB_ACTIONS-}" = true ]; then
+      echo "::warning::$name failed (exit $status, attempt $attempt of $attempts); retrying in ${delay}s."
+    else
+      echo "retry: $name failed (exit $status, attempt $attempt of $attempts); retrying in ${delay}s." >&2
+    fi
+    sleep "$delay"
+    delay=$((delay * 2))
+  done
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  retry "$@"
+fi

@@ -7,7 +7,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 SPEC = importlib.util.spec_from_file_location(
     "check_cargo_release_age", Path(__file__).with_name("check-cargo-release-age.py")
@@ -45,6 +45,28 @@ def registry_response(published, name="example", version="1.0.0"):
 
 
 class ReleaseAgeTests(unittest.TestCase):
+    def setUp(self):
+        sleep = patch.object(policy, "sleep")
+        self.sleep = sleep.start()
+        self.addCleanup(sleep.stop)
+
+    def test_transient_registry_errors_are_retried(self):
+        unavailable = HTTPError("https://crates.io", 503, "Service Unavailable", {}, None)
+        with patch.object(
+            policy, "urlopen",
+            side_effect=[URLError("refused"), unavailable, registry_response(NOW.isoformat())],
+        ) as fetch:
+            self.assertEqual(policy.publication_time("example", "1.0.0"), NOW)
+        self.assertEqual(fetch.call_count, 3)
+        self.assertEqual([call.args[0] for call in self.sleep.call_args_list], list(policy.RETRY_DELAYS))
+
+    def test_a_missing_version_is_not_retried(self):
+        missing = HTTPError("https://crates.io", 404, "Not Found", {}, None)
+        with patch.object(policy, "urlopen", side_effect=missing) as fetch, self.assertRaises(HTTPError):
+            policy.publication_time("example", "1.0.0")
+        self.assertEqual(fetch.call_count, 1)
+        self.sleep.assert_not_called()
+
     def test_exact_security_artifacts_pass_before_seven_days(self):
         for (name, version, checksum), expires in (
             policy.SECURITY_RELEASE_AGE_EXCEPTIONS.items()

@@ -14,9 +14,17 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from functools import cache
+from http.client import HTTPException
 from pathlib import Path
+from time import sleep
+from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
+
+# Waits before each further request after a transient failure (a connection
+# refused or reset, a timeout, a 429 or a 5xx), so one blip does not fail the
+# check. Any other answer fails at once, and so does the last failure.
+RETRY_DELAYS = (3, 10)
 
 LOCKFILE_NAME = ".terraform.lock.hcl"
 MIN_AGE = timedelta(days=7)
@@ -175,8 +183,17 @@ def fetch_json(url: str) -> dict:
             "Accept": "application/json",
         },
     )
-    with urlopen(request, timeout=30) as response:
-        return json.load(response)
+    for delay in (*RETRY_DELAYS, None):
+        try:
+            with urlopen(request, timeout=30) as response:
+                return json.load(response)
+        except (OSError, HTTPException) as error:
+            permanent = isinstance(error, HTTPError) and error.code != 429 and error.code < 500
+            if delay is None or permanent:
+                raise
+            print(f"::warning::{request.full_url}: {error}; retrying in {delay}s", file=sys.stderr)
+            sleep(delay)
+    raise AssertionError("unreachable")
 
 
 def tracked_lockfiles(root: Path) -> list[str]:

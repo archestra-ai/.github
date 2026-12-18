@@ -39,7 +39,7 @@ if [ ! -x "$work/bin/dockle" ]; then
   rm "$work/dockle.tar.gz"
 fi
 
-docker image inspect "$image" >/dev/null 2>&1 || docker pull --quiet --platform "$platform" "$image" >/dev/null
+docker image inspect "$image" >/dev/null 2>&1 || "$here/../retry/retry" docker pull --quiet --platform "$platform" "$image" >/dev/null
 scan="image-benchmark/scan:$$-${RANDOM}"
 docker tag "$image" "$scan"
 trap 'docker image rm "$scan" >/dev/null 2>&1 || true' EXIT
