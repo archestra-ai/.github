@@ -19,7 +19,7 @@ jobs:
       contents: read # fetch the commits under scan from private repositories
     steps:
       - name: Set up retry
-        uses: archestra-ai/.github/actions/retry@v1.53.0
+        uses: archestra-ai/.github/actions/retry@v1.53.1
 
       # Fetches only the history the scan needs instead of the whole
       # repository: the new commits, back to their merge base with the base

@@ -252,7 +252,7 @@ jobs:
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
       - name: Set up retry
-        uses: archestra-ai/.github/actions/retry@v1.53.0
+        uses: archestra-ai/.github/actions/retry@v1.53.1
 
       - name: Download the release files
         id: files

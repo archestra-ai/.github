@@ -239,7 +239,7 @@ jobs:
         image: ${{ fromJSON(needs.contents-plan.outputs.images) }}
     steps:
       - name: Set up retry
-        uses: archestra-ai/.github/actions/retry@v1.53.0
+        uses: archestra-ai/.github/actions/retry@v1.53.1
 
       - name: Log in to the staging registry
         env:
@@ -425,7 +425,7 @@ jobs:
           skip-token-revoke: false
 
       - name: Set up retry
-        uses: archestra-ai/.github/actions/retry@v1.53.0
+        uses: archestra-ai/.github/actions/retry@v1.53.1
 
       - name: Download what the publisher returns
         if: ${{ inputs.return-artifact != '' }}
