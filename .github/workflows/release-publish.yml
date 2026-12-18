@@ -246,31 +246,41 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: printf '%s' "$GH_TOKEN" | retry --stdin docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
-      # Only the VEX document and the benchmark waivers, from the commit the
-      # release was built from or from vex-ref.
-      - name: Check out the VEX document and benchmark waivers
-        if: ${{ inputs.vex-document != '' || inputs.benchmark-waivers != '' }}
-        uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ inputs.vex-ref || github.sha }}
-          path: release-publish/source
-          sparse-checkout: |
+      # Only the files the attestation reads: the VEX document and the
+      # benchmark waivers from vex-ref (default the commit the release was
+      # built from), and the Dockerfiles always from the release commit, as
+      # they name the bases this release was built from. Each file is read
+      # through the contents API under retry, not with actions/checkout: a
+      # sparse checkout fetches its blobs lazily, with no retry, so one
+      # github.com timeout failed the release.
+      - name: Fetch the VEX document, benchmark waivers and Dockerfiles
+        if: ${{ inputs.vex-document != '' || inputs.benchmark-waivers != '' || inputs.base-images-from != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ inputs.vex-ref || github.sha }}
+          SOURCE_FILES: |
             ${{ inputs.vex-document }}
             ${{ inputs.benchmark-waivers }}
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-
-      # The Dockerfiles always from the release commit: they name the bases
-      # this release was built from.
-      - name: Check out the Dockerfiles
-        if: ${{ inputs.base-images-from != '' }}
-        uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          path: release-publish/build
-          sparse-checkout: ${{ inputs.base-images-from }}
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
+          BUILD_REF: ${{ github.sha }}
+          BUILD_FILES: ${{ inputs.base-images-from }}
+        run: |
+          set -euo pipefail
+          # The retry function, to retry fetch below (a shell function).
+          # shellcheck source=/dev/null
+          source "$(command -v retry)"
+          # fetch <ref> <path> <directory>: the file's raw content (the raw
+          # media type serves files up to 100 MB), truncated on every attempt.
+          fetch() {
+            mkdir -p "$(dirname "$3/$2")"
+            gh api -H "Accept: application/vnd.github.raw+json" \
+              "repos/$GITHUB_REPOSITORY/contents/$2?ref=$1" > "$3/$2"
+          }
+          while IFS= read -r path; do
+            retry fetch "$SOURCE_REF" "$path" release-publish/source
+          done < <(sed 's|^[[:space:]]*||; s|[[:space:]]*$||; /^$/d' <<<"$SOURCE_FILES")
+          while IFS= read -r path; do
+            retry fetch "$BUILD_REF" "$path" release-publish/build
+          done < <(sed 's|^[[:space:]]*||; s|[[:space:]]*$||; /^$/d' <<<"$BUILD_FILES")
 
       - name: Log in to Docker Hardened Images
         id: dockerfiles
