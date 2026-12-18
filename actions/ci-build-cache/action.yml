@@ -72,6 +72,6 @@ runs:
       run: |
         registry="${PREFIX%%/*}"
         printf '%s' "$TOKEN" \
-          | "$GITHUB_ACTION_PATH/../retry/retry" --attempts 4 --stdin \
+          | "$GITHUB_ACTION_PATH/../retry/retry" --stdin \
             docker login "$registry" --username oauth2accesstoken --password-stdin \
           || { echo "::error::Could not log in to ${registry} after 4 attempts."; exit 1; }

@@ -3,7 +3,7 @@ description: >-
   Put the `retry` command on PATH for the job's later steps:
   `retry [--attempts N] [--delay SECONDS] [--stdin] [--] COMMAND [ARG...]`
   runs a command that fails now and then for reasons outside it (a connection
-  refused, a registry timeout) up to three times, waiting 5 then 10 seconds.
+  refused, a registry timeout) up to four times, waiting 10, 20 and 40 seconds.
 runs:
   using: composite
   steps:
