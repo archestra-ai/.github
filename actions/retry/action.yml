@@ -1,0 +1,19 @@
+name: Retry
+description: >-
+  Put the `retry` command on PATH for the job's later steps:
+  `retry [--attempts N] [--delay SECONDS] [--stdin] [--] COMMAND [ARG...]`
+  runs a command that fails now and then for reasons outside it (a connection
+  refused, a registry timeout) up to three times, waiting 5 then 10 seconds.
+runs:
+  using: composite
+  steps:
+    # A copy of this action's own script, in a directory of the runner's: no
+    # input or event value reaches the path written to GITHUB_PATH.
+    - name: Put retry on PATH
+      shell: bash
+      run: | # zizmor: ignore[github-env] a fixed RUNNER_TEMP directory holding this action's own script
+        directory="$RUNNER_TEMP/retry-bin"
+        mkdir -p "$directory"
+        cp "$GITHUB_ACTION_PATH/retry" "$directory/retry"
+        chmod +x "$directory/retry"
+        echo "$directory" >> "$GITHUB_PATH"

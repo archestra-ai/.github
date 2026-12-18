@@ -50,7 +50,7 @@ runs:
       run: |
         set -euo pipefail
         [[ "$ISSUE_NUMBER" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "::error::$ISSUE_NUMBER is not an issue number."; exit 1; }
-        kind="$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" --jq 'if has("pull_request") then "pull request" else .state end')"
+        kind="$("$GITHUB_ACTION_PATH/../retry/retry" gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" --jq 'if has("pull_request") then "pull request" else .state end')"
         [ "$kind" = open ] || { echo "::error::#$ISSUE_NUMBER is not an open issue ($kind)."; exit 1; }
 
     - name: Start the agent run

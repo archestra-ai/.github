@@ -13,9 +13,17 @@ import subprocess
 import sys
 import tomllib
 from datetime import UTC, datetime, timedelta
+from http.client import HTTPException
 from pathlib import Path
+from time import sleep
+from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
+
+# Waits before each further request after a transient failure (a connection
+# refused or reset, a timeout, a 429 or a 5xx), so one blip does not fail the
+# check. Any other answer fails at once, and so does the last failure.
+RETRY_DELAYS = (3, 10)
 
 
 def main() -> int:
@@ -159,14 +167,27 @@ def publication_time(name: str, version: str) -> datetime:
             "Accept": "application/json",
         },
     )
-    with urlopen(request, timeout=30) as response:
-        metadata = json.load(response)["version"]
+    metadata = fetch_json(request)["version"]
     if metadata["num"] != version or metadata["crate"] != name:
         raise ValueError(f"Unexpected registry metadata for {name}@{version}")
     published = datetime.fromisoformat(metadata["created_at"])
     if published.utcoffset() is None:
         raise ValueError(f"Missing publication timezone for {name}@{version}")
     return published
+
+
+def fetch_json(request: Request) -> dict:
+    for delay in (*RETRY_DELAYS, None):
+        try:
+            with urlopen(request, timeout=30) as response:
+                return json.load(response)
+        except (OSError, HTTPException) as error:
+            permanent = isinstance(error, HTTPError) and error.code != 429 and error.code < 500
+            if delay is None or permanent:
+                raise
+            print(f"::warning::{request.full_url}: {error}; retrying in {delay}s", file=sys.stderr)
+            sleep(delay)
+    raise AssertionError("unreachable")
 
 
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"

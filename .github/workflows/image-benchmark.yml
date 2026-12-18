@@ -44,8 +44,13 @@ jobs:
           repository: archestra-ai/.github
           ref: ${{ startsWith(github.workflow_ref, 'archestra-ai/.github/') && github.workflow_sha || 'main' }}
           path: .org-github
-          sparse-checkout: actions/image-benchmark
+          sparse-checkout: |
+            actions/image-benchmark
+            actions/retry
           persist-credentials: false
+
+      - name: Set up retry
+        uses: ./.org-github/actions/retry # zizmor: ignore[self-repository] runs in other repositories' checks: .org-github is this workflow's own commit
 
       # The read-only job token fetches the base commit of a private
       # repository; Git reads it from the environment and never writes it to
@@ -66,7 +71,7 @@ jobs:
             echo "::error::No base commit to compare the change with."
             exit 1
           fi
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          retry git fetch --no-tags --depth=1 origin "$BASE_SHA"
           python3 -I ../.org-github/actions/image-benchmark/plan.py plan . --base-ref "$BASE_SHA" \
             --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
 
@@ -102,8 +107,13 @@ jobs:
           repository: archestra-ai/.github
           ref: ${{ startsWith(github.workflow_ref, 'archestra-ai/.github/') && github.workflow_sha || 'main' }}
           path: .org-github
-          sparse-checkout: actions/image-benchmark
+          sparse-checkout: |
+            actions/image-benchmark
+            actions/retry
           persist-credentials: false
+
+      - name: Set up retry
+        uses: ./.org-github/actions/retry # zizmor: ignore[self-repository] runs in other repositories' checks: .org-github is this workflow's own commit
 
       # Docker Hardened Images (dhi.io) need a login to pull. Pull the bases
       # the plan found, then log out: the build and the repository's own
@@ -124,9 +134,9 @@ jobs:
             exit 1
           fi
           trap 'docker logout dhi.io >/dev/null' EXIT
-          printf '%s' "$DHI_TOKEN" | docker login dhi.io --username "$DHI_USER" --password-stdin
+          printf '%s' "$DHI_TOKEN" | retry --stdin docker login dhi.io --username "$DHI_USER" --password-stdin
           for base in $BASES; do
-            docker pull --quiet --platform linux/amd64 "$base"
+            retry docker pull --quiet --platform linux/amd64 "$base"
           done
 
       # linux/amd64 into the Docker daemon, never pushed, without secrets.

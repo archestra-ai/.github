@@ -35,6 +35,11 @@ jobs:
           path: .org-github
           persist-credentials: false
 
+      # `retry` for the network calls below: one refused connection to GitHub
+      # or a registry otherwise fails the check, and evicts a merge group.
+      - name: Set up retry
+        uses: ./.org-github/actions/retry # zizmor: ignore[self-repository] runs in other repositories' checks: .org-github is this workflow's own commit
+
       - name: Check supply-chain policy
         run: python3 .org-github/supply-chain-policy/check_supply_chain_policy.py target
 
@@ -90,7 +95,7 @@ jobs:
             echo "::error::No base commit to compare Cargo.lock files with."
             exit 1
           fi
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          retry git fetch --no-tags --depth=1 origin "$BASE_SHA"
           python3 ../.org-github/actions/cargo-release-age/check-cargo-release-age.py \
             --base-ref "$BASE_SHA" --all-lockfiles
 
@@ -118,7 +123,7 @@ jobs:
             echo "::error::No base commit to compare .terraform.lock.hcl files with."
             exit 1
           fi
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          retry git fetch --no-tags --depth=1 origin "$BASE_SHA"
           python3 ../.org-github/actions/terraform-release-age/check-terraform-release-age.py \
             --base-ref "$BASE_SHA" --all-lockfiles
 
@@ -166,12 +171,12 @@ jobs:
             echo "::error::No base commit to compare Dockerfiles with."
             exit 1
           fi
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          retry git fetch --no-tags --depth=1 origin "$BASE_SHA"
           # A Docker configuration of this step's own, removed when it ends.
           export DOCKER_CONFIG="$RUNNER_TEMP/base-image-docker"
           trap 'rm -rf "$DOCKER_CONFIG"' EXIT
           mkdir -p "$DOCKER_CONFIG"
           if [ -n "$DHI_TOKEN" ]; then
-            printf '%s' "$DHI_TOKEN" | docker login dhi.io --username archestra --password-stdin >/dev/null
+            printf '%s' "$DHI_TOKEN" | retry --stdin docker login dhi.io --username archestra --password-stdin >/dev/null
           fi
           python3 ../.org-github/supply-chain-policy/verify_base_images.py . --base-ref "$BASE_SHA"

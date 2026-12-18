@@ -32,5 +32,5 @@ runs:
           echo "::error::At least one lockfile is required."
           exit 1
         fi
-        git fetch --no-tags --depth=1 origin "$BASE_SHA"
+        "$ACTION_PATH/../retry/retry" git fetch --no-tags --depth=1 origin "$BASE_SHA"
         python3 "$ACTION_PATH/check-terraform-release-age.py" --base-ref "$BASE_SHA" "${args[@]}"

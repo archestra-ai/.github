@@ -71,15 +71,7 @@ runs:
         PREFIX: ${{ steps.select.outputs.prefix }}
       run: |
         registry="${PREFIX%%/*}"
-        for attempt in 1 2 3 4; do
-          if printf '%s' "$TOKEN" | docker login "$registry" --username oauth2accesstoken --password-stdin; then
-            exit 0
-          fi
-          if [ "$attempt" -lt 4 ]; then
-            delay=$((5 * 2 ** (attempt - 1)))
-            echo "::warning::Logging in to ${registry} failed (attempt ${attempt} of 4); retrying in ${delay}s."
-            sleep "$delay"
-          fi
-        done
-        echo "::error::Could not log in to ${registry} after 4 attempts."
-        exit 1
+        printf '%s' "$TOKEN" \
+          | "$GITHUB_ACTION_PATH/../retry/retry" --attempts 4 --stdin \
+            docker login "$registry" --username oauth2accesstoken --password-stdin \
+          || { echo "::error::Could not log in to ${registry} after 4 attempts."; exit 1; }
