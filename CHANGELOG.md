@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.53.1](https://github.com/archestra-ai/.github/compare/v1.53.0...v1.53.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **retry:** keep retrying for about 70 seconds, longer than a github.com outage on hosted runners ([#202](https://github.com/archestra-ai/.github/issues/202)) ([18aa03e](https://github.com/archestra-ai/.github/commit/18aa03e9055ecf512feda1d4ced9e2442def7632))
+
 ## [1.53.0](https://github.com/archestra-ai/.github/compare/v1.52.0...v1.53.0) (2026-12-18)
 
 
