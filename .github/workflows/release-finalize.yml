@@ -251,6 +251,9 @@ jobs:
             || { echo "::error::Unexpected publisher run URL: $RUN_URL"; exit 1; }
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
+      - name: Set up retry
+        uses: archestra-ai/.github/actions/retry@v1.53.1
+
       - name: Download the release files
         id: files
         if: ${{ steps.request.outputs.publish == 'true' && inputs.upload }}
@@ -268,10 +271,10 @@ jobs:
           mkdir -p "$FILES_DIR"
           while IFS= read -r artifact; do
             [ -n "$artifact" ] || continue
-            gh run download "$RUN_ID" --repo "$REPOSITORY" --name "$artifact" --dir "$FILES_DIR/release/$artifact"
+            retry gh run download "$RUN_ID" --repo "$REPOSITORY" --name "$artifact" --dir "$FILES_DIR/release/$artifact"
           done <<< "$RELEASE_ARTIFACTS"
           if [ -n "$RETURN_ARTIFACT" ]; then
-            GH_TOKEN="$PUBLISHER_TOKEN" gh run download "$PUBLISHER_RUN_ID" --repo archestra-ai/release-publisher \
+            GH_TOKEN="$PUBLISHER_TOKEN" retry gh run download "$PUBLISHER_RUN_ID" --repo archestra-ai/release-publisher \
               --name "$RETURN_ARTIFACT" --dir "$FILES_DIR/returned"
           fi
           # One release can hold only one file of a name.

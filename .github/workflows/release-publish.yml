@@ -238,10 +238,13 @@ jobs:
       matrix:
         image: ${{ fromJSON(needs.contents-plan.outputs.images) }}
     steps:
+      - name: Set up retry
+        uses: archestra-ai/.github/actions/retry@v1.53.1
+
       - name: Log in to the staging registry
         env:
           GH_TOKEN: ${{ github.token }}
-        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        run: printf '%s' "$GH_TOKEN" | retry --stdin docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
       # Only the VEX document and the benchmark waivers, from the commit the
       # release was built from or from vex-ref.
@@ -278,7 +281,7 @@ jobs:
         run: |
           set -euo pipefail
           [ -n "$DHI_TOKEN" ] || { echo "::error::base-images-from needs the DHI_TOKEN secret to pull dhi.io bases"; exit 1; }
-          printf '%s' "$DHI_TOKEN" | docker login dhi.io --username archestra --password-stdin >/dev/null
+          printf '%s' "$DHI_TOKEN" | retry --stdin docker login dhi.io --username archestra --password-stdin >/dev/null
           # The action reads the Dockerfiles from the checkout above.
           {
             echo "paths<<EOF"
@@ -421,6 +424,9 @@ jobs:
           permission-actions: read
           skip-token-revoke: false
 
+      - name: Set up retry
+        uses: archestra-ai/.github/actions/retry@v1.53.1
+
       - name: Download what the publisher returns
         if: ${{ inputs.return-artifact != '' }}
         env:
@@ -428,7 +434,7 @@ jobs:
           RUN_ID: ${{ steps.publish.outputs.run-id }}
           PUBLISHER_REPOSITORY: ${{ inputs.publisher-repository }}
           RETURN_ARTIFACT: ${{ inputs.return-artifact }}
-        run: gh run download "$RUN_ID" --repo "$PUBLISHER_REPOSITORY" --name "$RETURN_ARTIFACT" --dir release-publish/returned
+        run: retry gh run download "$RUN_ID" --repo "$PUBLISHER_REPOSITORY" --name "$RETURN_ARTIFACT" --dir release-publish/returned
 
       - name: Keep what the publisher returns
         if: ${{ inputs.return-artifact != '' }}

@@ -18,6 +18,9 @@ jobs:
     permissions:
       contents: read # fetch the commits under scan from private repositories
     steps:
+      - name: Set up retry
+        uses: archestra-ai/.github/actions/retry@v1.53.1
+
       # Fetches only the history the scan needs instead of the whole
       # repository: the new commits, back to their merge base with the base
       # branch, and none of them on the shallow boundary (git would show a
@@ -39,7 +42,7 @@ jobs:
           GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
           export GIT_CONFIG_VALUE_0
 
-          fetch() { git fetch --quiet --no-tags origin "$@" "$BASE" "$HEAD"; }
+          fetch() { retry git fetch --quiet --no-tags origin "$@" "$BASE" "$HEAD"; }
           complete() {
             merge_base=$(git merge-base "$BASE" "$HEAD") || return 1
             [ -f .git/shallow ] || return 0
