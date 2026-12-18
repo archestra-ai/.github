@@ -125,6 +125,20 @@ class ReleaseTargetTests(unittest.TestCase):
         self.assertIsNone(CHECK.release_target(pull(1, "chore(main): release platform 1.5.0-rc.29", "main",
                                                     head="joey/release-please-tweaks"), BRANCHED))
 
+    def test_release_prs_of_another_component_are_not_this_check_s(self):
+        platform = CHECK.Config("platform-v", release_branches=True, default_branch="main", component="platform")
+        desktop = pull(2, "chore(archestra-desktop): release 0.6.0", "main",
+                       head="release-please--branches--main--components--archestra-desktop")
+        self.assertIsNone(CHECK.release_target(desktop, platform))
+        self.assertEqual(CHECK.release_target(MAIN_PR, platform), ("main", "1.5.0-rc.29"))
+        # A branch that names no component is still read, and without the
+        # input every release PR is.
+        self.assertEqual(CHECK.release_target(pull(3, "chore(main): release 1.5.0-rc.29", "main",
+                                                   head="release-please--branches--main"), platform),
+                         ("main", "1.5.0-rc.29"))
+        with self.assertRaises(ValueError):
+            CHECK.release_target(desktop, BRANCHED)
+
     def test_a_release_pr_that_cannot_be_read_fails_closed(self):
         for item in (pull(1, "chore(main): release platform", "main"),
                      pull(2, "chore(release/1.4): release platform 1.4.27", "main"),
@@ -192,6 +206,9 @@ class SingleLineTests(unittest.TestCase):
         config = CHECK.Config.from_environment({"TAG_PREFIX": "v", "RELEASE_BRANCHES": "TRUE",
                                                 "DEFAULT_BRANCH": "trunk"})
         self.assertEqual((config.line("1.0.0-rc.1"), config.line("1.0.1")), ("trunk", "release/1.0"))
+        self.assertEqual(config.component, "")
+        self.assertEqual(CHECK.Config.from_environment({"TAG_PREFIX": "v", "COMPONENT": "platform"}).component,
+                         "platform")
         for environment in ({"TAG_PREFIX": ""}, {"TAG_PREFIX": "v", "RELEASE_BRANCHES": "yes"}):
             with self.subTest(environment=environment), self.assertRaises(ValueError):
                 CHECK.Config.from_environment(environment)
