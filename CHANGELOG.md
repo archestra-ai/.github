@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.53.2](https://github.com/archestra-ai/.github/compare/v1.53.1...v1.53.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **workflows:** retry the network calls in release-publish, release-finalize and trufflehog ([#201](https://github.com/archestra-ai/.github/issues/201)) ([dcd029a](https://github.com/archestra-ai/.github/commit/dcd029a7590b34552673c56e5df47216925f22f2))
+
 ## [1.53.1](https://github.com/archestra-ai/.github/compare/v1.53.0...v1.53.1) (2026-12-18)
 
 
