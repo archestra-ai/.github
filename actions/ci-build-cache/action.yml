@@ -51,7 +51,7 @@ runs:
     - name: Authenticate to Google Cloud
       id: auth
       if: steps.select.outputs.backend == 'artifact-registry'
-      uses: archestra-ai/.github/actions/google-auth@e1f11ef9880c79e409b0c027cbaceafa66f8f4b6 # v1.47.3
+      uses: archestra-ai/.github/actions/google-auth@4bdcab608c379908ba10ad970a9b4c4ad73be342 # v1.50.0
       with:
         service_account: ${{ inputs.service_account }}
         workload_identity_provider: ${{ inputs.workload_identity_provider }}
