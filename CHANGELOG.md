@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.53.3](https://github.com/archestra-ai/.github/compare/v1.53.2...v1.53.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **release-publish:** fetch the attested source files under retry, not with a sparse checkout ([#205](https://github.com/archestra-ai/.github/issues/205)) ([1d4b118](https://github.com/archestra-ai/.github/commit/1d4b1182a559953925e4e2e699764b99e30fee69))
+
 ## [1.53.2](https://github.com/archestra-ai/.github/compare/v1.53.1...v1.53.2) (2026-12-18)
 
 
