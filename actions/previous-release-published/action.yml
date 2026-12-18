@@ -13,6 +13,9 @@ inputs:
   release-workflow:
     description: The workflow file whose push run creates each release (for example release-please.yml), linked from the comment. Empty links none.
     default: ""
+  component:
+    description: "The release-please component whose releases tag-prefix names. Set it when the repository has several release tracks: a release PR whose branch names another component (release-please--branches--<base>--components--<other>) then passes like any other PR. Empty checks every release PR."
+    default: ""
   token:
     description: "Token for the calling repository. check: contents write (only push access lists drafts), pull-requests write, actions read. recheck: contents write, pull-requests read, actions write."
     default: ${{ github.token }}
@@ -30,6 +33,7 @@ runs:
         TAG_PREFIX: ${{ inputs.tag-prefix }}
         RELEASE_BRANCHES: ${{ inputs.release-branches }}
         RELEASE_WORKFLOW: ${{ inputs.release-workflow }}
+        COMPONENT: ${{ inputs.component }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         # owner/repo/.github/workflows/<file>@<ref>: recheck re-runs that file's runs.
         WORKFLOW_REF: ${{ github.workflow_ref }}

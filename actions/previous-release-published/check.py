@@ -29,7 +29,12 @@ timeout), then fails closed. A refused request (401, 404, ...) fails at once.
 
 Both: GH_REPO, TAG_PREFIX, RELEASE_BRANCHES, DEFAULT_BRANCH, optional
 RELEASE_WORKFLOW (the workflow file whose push run made each release, to link
-it) and GITHUB_STEP_SUMMARY.
+it), optional COMPONENT and GITHUB_STEP_SUMMARY.
+
+COMPONENT: the release-please component whose releases TAG_PREFIX names. A
+repository with several release tracks (each its own component and release
+PR branch, release-please--branches--<base>--components--<component>) sets it,
+so the release PR of another track passes like any other PR.
 """
 
 import json
@@ -41,6 +46,8 @@ import time
 
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z]+)\.(\d+))?")
 RELEASE_HEAD = "release-please--branches--"
+# The component a release PR branch names, when it names one.
+RELEASE_HEAD_COMPONENT = re.compile(r"--components--(?P<component>[^/]+)$")
 # chore(<base>): release <version>, or with a component: release <component> <version>
 RELEASE_TITLE = re.compile(r"chore\((?P<base>[^)\s]+)\): release (?:\S+ )?(?P<version>\S+)")
 COMMENT_MARKER = "<!-- previous-release-published -->"
@@ -66,13 +73,15 @@ SQUASH_PR = re.compile(r"\(#(\d+)\)$")
 class Config:
     """How a repository names and branches its releases."""
 
-    def __init__(self, tag_prefix, release_branches=False, default_branch="main", release_workflow=""):
+    def __init__(self, tag_prefix, release_branches=False, default_branch="main", release_workflow="",
+                 component=""):
         if not tag_prefix:
             raise ValueError("tag-prefix is required")
         self.tag_prefix = tag_prefix
         self.release_branches = release_branches
         self.default_branch = default_branch or "main"
         self.release_workflow = release_workflow
+        self.component = component
 
     @classmethod
     def from_environment(cls, environment):
@@ -80,7 +89,7 @@ class Config:
         if flag not in ("true", "false"):
             raise ValueError(f"release-branches must be true or false, not {flag!r}")
         return cls(environment.get("TAG_PREFIX", ""), flag == "true", environment.get("DEFAULT_BRANCH", ""),
-                   environment.get("RELEASE_WORKFLOW", ""))
+                   environment.get("RELEASE_WORKFLOW", ""), environment.get("COMPONENT", "").strip())
 
     def line(self, version):
         """The branch that releases `version`."""
@@ -108,8 +117,13 @@ def version_key(version):
 
 
 def release_target(pull, config):
-    """(base branch, version) a release-please PR releases, or None for any other PR."""
-    if not (pull.get("head") or {}).get("ref", "").startswith(RELEASE_HEAD):
+    """(base branch, version) a release-please PR releases, or None for any other PR,
+    including the release PR of another component than `config.component`."""
+    head = (pull.get("head") or {}).get("ref", "")
+    if not head.startswith(RELEASE_HEAD):
+        return None
+    named = RELEASE_HEAD_COMPONENT.search(head)
+    if config.component and named and named.group("component") != config.component:
         return None
     base = pull["base"]["ref"]
     title = RELEASE_TITLE.fullmatch((pull.get("title") or "").strip())

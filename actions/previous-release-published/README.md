@@ -89,6 +89,10 @@ jobs:
           release-workflow: release.yml
 ```
 
+A repository with more than one release-please component (separate release
+tracks, each with its own release PR) sets `component` to the one `tag-prefix`
+names. The release PRs of the other components then pass like any other PR.
+
 A required check must report on every PR and merge group into the branches it
 protects, so put the caller on each of them (the default branch and every
 live `release/*`) before the ruleset requires it.
