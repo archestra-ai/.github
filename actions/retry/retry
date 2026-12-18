@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # retry [--attempts N] [--delay SECONDS] [--stdin] [--] COMMAND [ARG...]
 #
-# Runs COMMAND until it succeeds, at most N times (default 3). After a failed
-# attempt it waits SECONDS (default 5), doubling the wait after each later
-# failure, and in the end exits with the status of COMMAND's last attempt.
+# Runs COMMAND until it succeeds, at most N times (default 4). After a failed
+# attempt it waits SECONDS (default 10), doubling the wait after each later
+# failure (10, 20, 40: about 70 seconds in all), and in the end exits with the
+# status of COMMAND's last attempt. GitHub-hosted runners have lost github.com
+# for 30 seconds and more at a time, longer than a few quick retries cover.
 # --stdin reads standard input once and gives it to every attempt, for a
 # command that consumes it, such as `docker login --password-stdin`.
 #
@@ -15,7 +17,7 @@
 # is a shell function of the caller's).
 
 retry() {
-  local attempts=3 delay=5 stdin=false input attempt status name
+  local attempts=4 delay=10 stdin=false input attempt status name
 
   while [ "$#" -gt 0 ]; do
     case "$1" in

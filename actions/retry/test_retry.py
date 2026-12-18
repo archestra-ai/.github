@@ -49,12 +49,12 @@ class RetryTests(unittest.TestCase):
         self.assertEqual(self.read("slept"), "")
 
     def test_retries_until_success_doubling_the_wait(self):
-        result = self.run_retry(self.flaky(2))
+        result = self.run_retry(self.flaky(3))
         self.assertEqual(result.returncode, 0)
-        self.assertEqual(self.read("count"), "3\n")
-        self.assertEqual(self.read("slept").split(), ["5", "10"])
+        self.assertEqual(self.read("count"), "4\n")
+        self.assertEqual(self.read("slept").split(), ["10", "20", "40"])
         self.assertIn("::warning::", result.stdout)
-        self.assertIn("attempt 2 of 3", result.stdout)
+        self.assertIn("attempt 3 of 4", result.stdout)
 
     def test_gives_up_with_the_last_status(self):
         result = self.run_retry("--attempts", "2", "--delay", "1", self.flaky(5, status=42))
@@ -73,7 +73,7 @@ class RetryTests(unittest.TestCase):
         result = self.run_retry(self.flaky(1))
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
-        self.assertIn("retrying in 5s", result.stderr)
+        self.assertIn("retrying in 10s", result.stderr)
 
     def test_sourced_retry_runs_a_shell_function(self):
         script = (
