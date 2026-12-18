@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.52.0](https://github.com/archestra-ai/.github/compare/v1.51.0...v1.52.0) (2026-12-18)
+
+
+### Features
+
+* **previous-release-published:** let a repository with several release tracks name its component ([#196](https://github.com/archestra-ai/.github/issues/196)) ([72de96e](https://github.com/archestra-ai/.github/commit/72de96e968af15b894b0221b6fe0994e766cc13a))
+
 ## [1.51.0](https://github.com/archestra-ai/.github/compare/v1.50.0...v1.51.0) (2026-12-17)
 
 
