@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.54.0](https://github.com/archestra-ai/.github/compare/v1.53.3...v1.54.0) (2026-12-19)
+
+
+### Features
+
+* **github-app-token:** mint tokens through GitHub Actions OIDC when no private key is given ([#207](https://github.com/archestra-ai/.github/issues/207)) ([31d7647](https://github.com/archestra-ai/.github/commit/31d7647879f93d6abff7e44a88c125ed01b9c2f6))
+
 ## [1.53.3](https://github.com/archestra-ai/.github/compare/v1.53.2...v1.53.3) (2026-12-18)
 
 
