@@ -1,12 +1,20 @@
 name: GitHub App token
 description: Mint a masked installation token and revoke it automatically at the end of the job.
 inputs:
+  client-id:
+    description: >-
+      GitHub App client ID. With no private-key, the token is minted through the
+      job's GitHub Actions OIDC token: the job needs `id-token: write`, and the
+      App needs a workload federation policy that trusts this workflow.
+    default: ""
   app-id:
-    description: GitHub App ID.
-    required: true
+    description: GitHub App ID. Deprecated upstream; use client-id.
+    default: ""
   private-key:
-    description: GitHub App private key, supplied through a caller secret.
-    required: true
+    description: >-
+      GitHub App private key, supplied through a caller secret. Leave empty to
+      authenticate with OIDC through client-id.
+    default: ""
   owner:
     description: Installation owner. Empty preserves the upstream current-repository default.
     default: ""
@@ -34,8 +42,9 @@ runs:
   steps:
     - name: Create GitHub App token
       id: token
-      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
+        client-id: ${{ inputs.client-id }}
         app-id: ${{ inputs.app-id }}
         private-key: ${{ inputs.private-key }}
         owner: ${{ inputs.owner }}
