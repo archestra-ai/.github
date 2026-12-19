@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.54.1](https://github.com/archestra-ai/.github/compare/v1.54.0...v1.54.1) (2026-12-19)
+
+
+### CI/CD
+
+* **dependabot-pin-merger:** mint the App token through workload federation, not a stored key ([#209](https://github.com/archestra-ai/.github/issues/209)) ([81cb6e3](https://github.com/archestra-ai/.github/commit/81cb6e3aa12da425f7c8a02a859edc8507f0042c))
+
 ## [1.54.0](https://github.com/archestra-ai/.github/compare/v1.53.3...v1.54.0) (2026-12-19)
 
 
