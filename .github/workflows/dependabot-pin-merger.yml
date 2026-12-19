@@ -7,14 +7,17 @@ name: Dependabot Pin Merger
 # are in .github/scripts/dependabot-pin-merger/ (its README).
 #
 # The App bypasses "CI and release paths need a second approval" for these
-# merges (archestra-ai/infra, github/org/required_reviewers.tf). Its ID and
-# key live only in the dependabot-pin-merger environment, which only main can
-# deploy to (archestra-ai/infra, github/org/environments.tf), so a pull
-# request cannot run this with the key.
+# merges (archestra-ai/infra, github/org/required_reviewers.tf). It holds no
+# private key: the App's workload federation policy trusts only this workflow
+# file on main, for schedule and workflow_dispatch runs, and the job trades its
+# OIDC token for the App token. A pull request runs on its own ref and cannot
+# match. The App's client ID is a variable of the dependabot-pin-merger
+# environment, which only main can deploy to (archestra-ai/infra,
+# github/org/environments.tf).
 #
 # Not in archestra-ai/infra or this repository, by design: the App can merge
-# without a review, so whoever held its key could merge into the repositories
-# it covers. In infra that would apply Terraform with organization-wide
+# without a review, so whoever could mint its token could merge into the
+# repositories it covers. In infra that would apply Terraform with organization-wide
 # credentials, and here it would publish the shared code itself. Their pin
 # bumps keep their human review; the script refuses both, and the App is not
 # installed on them. Keep it that way.
@@ -46,6 +49,7 @@ jobs:
     environment: dependabot-pin-merger
     permissions:
       contents: read
+      id-token: write # mints the App token through workload federation
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
@@ -57,10 +61,9 @@ jobs:
       # to the installation.
       - name: Create GitHub App token
         id: token
-        uses: actions/create-github-app-token@v3.4.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
-          app-id: ${{ vars.APP_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          client-id: ${{ vars.APP_CLIENT_ID }}
           owner: ${{ github.repository_owner }}
           repositories: >-
             archestra,OpenAPPA,terraform-provider-archestra,release-publisher,logs-analyser,website
