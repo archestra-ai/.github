@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/archestra-ai/.github/compare/v1.55.0...v2.0.0) (2026-12-20)
+
+
+### ⚠ BREAKING CHANGES
+
+* release workflows sign in as a keyless release App through workload federation (client-id) ([#212](https://github.com/archestra-ai/.github/issues/212))
+
+### Features
+
+* release workflows sign in as a keyless release App through workload federation (client-id) ([#212](https://github.com/archestra-ai/.github/issues/212)) ([d1055bd](https://github.com/archestra-ai/.github/commit/d1055bd8c7fcdce6a96b31a9e77261f53117eeef))
+
 ## [1.55.0](https://github.com/archestra-ai/.github/compare/v1.54.0...v1.55.0) (2026-12-20)
 
 
