@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.0](https://github.com/archestra-ai/.github/compare/v2.0.0...v2.1.0) (2026-12-20)
+
+
+### Features
+
+* **supply-chain-policy:** fail publishing outside the release flow ([#214](https://github.com/archestra-ai/.github/issues/214)) ([7f7b021](https://github.com/archestra-ai/.github/commit/7f7b021f2d4545466f7c1fe221907f16ab549437))
+
 ## [2.0.0](https://github.com/archestra-ai/.github/compare/v1.55.0...v2.0.0) (2026-12-20)
 
 
