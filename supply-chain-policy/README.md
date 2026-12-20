@@ -113,7 +113,8 @@ way:
 
 - `gh release create`, `upload` or `edit`, and release actions
   (`softprops/action-gh-release`, `ncipollo/release-action`,
-  `goreleaser/goreleaser-action`, `goreleaser release`)
+  `goreleaser/goreleaser-action`, `goreleaser release`; a GoReleaser run with
+  `--snapshot`, `--skip=publish` or `build` only builds and passes)
 - `npm`, `pnpm`, `bun` and `yarn npm` `publish`, `cargo publish`,
   `twine upload`, `uv publish`, `poetry publish`, `gem push`, `vsce`/`ovsx`
   `publish`, `up xpkg push` (a `--dry-run` passes)

@@ -1392,6 +1392,11 @@ def publishing_step(lines: list[str], index: int, code: str) -> str | None:
             key_value(step, "tags")
         ):
             return "builds and pushes a public image name"
+    if action == "goreleaser/goreleaser-action":
+        # The action runs `goreleaser` with `args`, which defaults to a release.
+        args = " " + key_value(step, "args").strip()
+        if not re.search(r"^\s*(?:build|check|healthcheck)\b", args) and re.match(GORELEASER_NO_PUBLISH, args):
+            return "runs GoReleaser, which publishes a release"
     if action == "docker/login-action":
         registry = re.search(r"^\s*registry:\s*['\"]?([^'\"\s]+)", step, re.M)
         if registry is None or registry.group(1).lower() in DOCKER_HUB_REGISTRIES:
@@ -1440,6 +1445,9 @@ def step_has_marker(lines: list[str], index: int, marker: str) -> bool:
 
 
 PUBLISH_ALLOW_MARKER = "supply-chain-policy: allow-publish"
+# A GoReleaser run that builds without publishing: `--snapshot`, or a `--skip`
+# list naming `publish`.
+GORELEASER_NO_PUBLISH = r"(?!.*(?:\s--snapshot\b|\s--skip[=\s]\S*\bpublish\b))"
 CMD = r"(?:^|[\s;&|(`$\"'])"
 PUBLISH_COMMANDS = (
     (re.compile(CMD + r"gh\s+release\s+(?:create|upload|edit)\b"), "creates or changes a GitHub release"),
@@ -1453,7 +1461,7 @@ PUBLISH_COMMANDS = (
     (re.compile(CMD + r"gem\s+push\b"), "publishes a gem"),
     (re.compile(CMD + r"(?:vsce|ovsx)\s+publish\b"), "publishes an editor extension"),
     (re.compile(CMD + r"up\s+xpkg\s+push\b"), "pushes a Crossplane package"),
-    (re.compile(CMD + r"goreleaser\s+release\b"), "publishes a GoReleaser release"),
+    (re.compile(CMD + r"goreleaser\s+release\b" + GORELEASER_NO_PUBLISH), "publishes a GoReleaser release"),
 )
 REGISTRY_PUSH = re.compile(
     CMD + r"(?P<verb>docker\s+(?:image\s+)?push|docker\s+buildx\s+imagetools\s+create|helm\s+push"
@@ -1486,7 +1494,6 @@ USES = re.compile(r"^\s*(?:-\s+)?uses:\s*['\"]?([\w.-]+/[\w.-]+)(?:/[^@\s'\"]*)?
 PUBLISH_ACTIONS = {
     "softprops/action-gh-release": "creates or changes a GitHub release",
     "ncipollo/release-action": "creates or changes a GitHub release",
-    "goreleaser/goreleaser-action": "runs GoReleaser, which publishes a release",
     "pypa/gh-action-pypi-publish": "publishes a Python package",
     "js-devtools/npm-publish": "publishes an npm package",
 }

@@ -866,6 +866,15 @@ class ReleasePublishingTests(PolicyTest):
         staging = public.replace("archestra/platform:1.0.0", "ghcr.io/archestra-ai/ci/platform:1.0.0")
         self.assertEqual(self.steps(staging), [])
 
+    def test_goreleaser_without_publishing_passes(self):
+        for args in ("release --clean --skip=publish,sign", "release --snapshot --clean", "build --single-target"):
+            with self.subTest(args=args):
+                step = f"      - uses: goreleaser/goreleaser-action@v7\n        with:\n          args: {args}\n"
+                self.assertEqual(self.steps(step), [])
+                self.assertEqual(self.run_step(f"goreleaser {args}"), [])
+        step = "      - uses: goreleaser/goreleaser-action@v7\n        with:\n          args: release --clean\n"
+        self.assertEqual(len(self.steps(step)), 1)
+
     def test_docker_hub_login_fails(self):
         self.assertEqual(len(self.steps("      - uses: docker/login-action@v3\n        with:\n          username: x\n")), 1)
         self.assertEqual(
