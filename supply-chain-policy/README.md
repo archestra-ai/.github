@@ -125,7 +125,12 @@ way:
 - `docker/login-action` to Docker Hub: only release-publisher holds Docker Hub
   push credentials. Other registries, `dhi.io` included, pass.
 
-A step that is one of the reviewed paths carries an allow marker with the
+A GitHub release step whose token is an App token minted in the same job
+(`GH_TOKEN: ${{ steps.<id>.outputs.token }}`, the repository's release App)
+passes: only the release workflow on a release branch can mint that token.
+Prefer it to `GITHUB_TOKEN`.
+
+Any other step that is one of the reviewed paths carries an allow marker with the
 reason, on the line, one of the eight non-blank lines above it, or anywhere in
 the step:
 

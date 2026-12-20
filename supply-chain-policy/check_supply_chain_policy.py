@@ -1351,6 +1351,10 @@ def check_release_publishing(repo: Repository) -> list[Finding]:
                 continue
             code = strip_trailing_comment(line)
             what = publishing(code) or publishing_step(texts, index, code)
+            if what == GITHUB_RELEASE and APP_TOKEN.search("\n".join(step_lines(texts, index))):
+                # The release App's token: only the repository's release
+                # workflow on its release branches can mint it.
+                continue
             if what and not step_has_marker(texts, index, PUBLISH_ALLOW_MARKER):
                 findings.append(
                     Finding(
@@ -1445,12 +1449,15 @@ def step_has_marker(lines: list[str], index: int, marker: str) -> bool:
 
 
 PUBLISH_ALLOW_MARKER = "supply-chain-policy: allow-publish"
+GITHUB_RELEASE = "creates or changes a GitHub release"
+# A step whose GitHub token is an App token minted earlier in the job.
+APP_TOKEN = re.compile(r"^\s*(?:GH_TOKEN|GITHUB_TOKEN|token):\s*\$\{\{\s*steps\.[\w-]+\.outputs\.token\s*\}\}", re.M)
 # A GoReleaser run that builds without publishing: `--snapshot`, or a `--skip`
 # list naming `publish`.
 GORELEASER_NO_PUBLISH = r"(?!.*(?:\s--snapshot\b|\s--skip[=\s]\S*\bpublish\b))"
 CMD = r"(?:^|[\s;&|(`$\"'])"
 PUBLISH_COMMANDS = (
-    (re.compile(CMD + r"gh\s+release\s+(?:create|upload|edit)\b"), "creates or changes a GitHub release"),
+    (re.compile(CMD + r"gh\s+release\s+(?:create|upload|edit)\b"), GITHUB_RELEASE),
     (
         re.compile(CMD + r"(?:npm|pnpm|bun)\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*publish\b(?!.*\s--dry-run\b)"),
         "publishes an npm package",
@@ -1492,8 +1499,8 @@ PUBLIC_NAME = re.compile(
 )
 USES = re.compile(r"^\s*(?:-\s+)?uses:\s*['\"]?([\w.-]+/[\w.-]+)(?:/[^@\s'\"]*)?@")
 PUBLISH_ACTIONS = {
-    "softprops/action-gh-release": "creates or changes a GitHub release",
-    "ncipollo/release-action": "creates or changes a GitHub release",
+    "softprops/action-gh-release": GITHUB_RELEASE,
+    "ncipollo/release-action": GITHUB_RELEASE,
     "pypa/gh-action-pypi-publish": "publishes a Python package",
     "js-devtools/npm-publish": "publishes an npm package",
 }

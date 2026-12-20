@@ -898,6 +898,18 @@ class ReleasePublishingTests(PolicyTest):
 """
         self.assertEqual(self.steps(inside), [])
 
+    def test_a_github_release_with_an_app_token_passes(self):
+        step = """\
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ steps.release-app.outputs.token }}
+        run: gh release edit "$TAG" --draft=false
+"""
+        self.assertEqual(self.steps(step), [])
+        self.assertEqual(len(self.steps(step.replace("steps.release-app.outputs.token", "github.token"))), 1)
+        push = step.replace('gh release edit "$TAG" --draft=false', "docker push archestra/platform:1")
+        self.assertEqual(len(self.steps(push)), 1)
+
     def test_a_publish_in_a_comment_passes(self):
         self.assertEqual(self.run_step("echo build # then gh release create"), [])
 
