@@ -36,17 +36,21 @@
 #         contents: write # read draft releases, upload files, publish
 #         actions: write # read the release run; the sweep dispatches this workflow
 #         attestations: read # verify the published digests' attestations
+#         id-token: write # mint the release App's publisher token through workload federation
 #       uses: archestra-ai/.github/.github/workflows/release-finalize.yml@<sha> # vX.Y.Z
 #       with:
-#         environment: releaser
+#         client-id: ${{ vars.<APP>_GITHUB_APP_CLIENT_ID }}
 #         project: openappa
 #         release-workflow: .github/workflows/release.yml
 #         finalize-workflow: release-finalize.yml
 #         request-id: ${{ inputs.request_id || '' }}
 #         release-artifacts: release-assets
-#       secrets:
-#         APP_ID: ${{ secrets.APP_ID }}
-#         APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+#
+# The release App (client-id) is the one the release workflow requests the
+# publication with: installed on the calling repository and on
+# release-publisher, with a workload federation policy that trusts this
+# caller's finalize workflow on each branch it runs on. Its bot login is the
+# requester the publisher run must have been dispatched by.
 #
 # Jobs that run after publication (`needs: finalize`, `if:
 # needs.finalize.outputs.published == 'true'`) stay in the caller.
@@ -60,10 +64,17 @@ name: Finalize a handed-off release
 on:
   workflow_call:
     inputs:
-      environment:
-        description: Deployment environment that holds APP_ID and APP_PRIVATE_KEY (release refs only).
+      client-id:
+        description: >-
+          Client ID of the project's release App, the one that requested the
+          publication. Installed on release-publisher, with a workload
+          federation policy that trusts the calling workflow.
         type: string
         required: true
+      environment:
+        description: Deployment environment the jobs run in, as a branch gate. Empty runs them outside any environment.
+        type: string
+        default: ""
       project:
         description: The release-publisher project name.
         type: string
@@ -112,11 +123,6 @@ on:
         description: "`false` checks the request and the publication only; the caller uploads and publishes."
         type: boolean
         default: true
-    secrets:
-      APP_ID:
-        required: true
-      APP_PRIVATE_KEY:
-        required: true
     outputs:
       publish:
         description: "`true` when the request's release was still a draft and its publication checked out."
@@ -147,20 +153,21 @@ jobs:
     timeout-minutes: 10
     environment:
       name: ${{ inputs.environment }}
-      deployment: false # A secrets and branch gate; nothing is deployed.
+      deployment: false # A branch gate; nothing is deployed.
     permissions:
       contents: read # List draft releases (push access only).
       actions: write # Read release runs; dispatch the finalize workflow.
+      id-token: write # Mint the publisher token through workload federation.
     steps:
       - name: Generate a publisher token
         id: publisher-token
-        uses: archestra-ai/.github/actions/github-app-token@v1.50.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
+          client-id: ${{ inputs.client-id }}
           owner: archestra-ai
           repositories: release-publisher
           permission-actions: read # Read the publisher's runs.
-          app-id: ${{ secrets.APP_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          skip-token-revoke: false
 
       - name: Dispatch the approved releases
         uses: archestra-ai/.github/actions/release-finalize@v1.50.0
@@ -173,6 +180,8 @@ jobs:
           tag-template: ${{ inputs.tag-template }}
           publisher-token: ${{ steps.publisher-token.outputs.token }}
           finalize-workflow: ${{ inputs.finalize-workflow }}
+          # The release App's bot login: only its publisher runs count.
+          requester: ${{ steps.publisher-token.outputs.app-slug }}[bot]
 
   finalize:
     name: Publish release
@@ -186,11 +195,12 @@ jobs:
       cancel-in-progress: false
     environment:
       name: ${{ inputs.environment }}
-      deployment: false # A secrets and branch gate; nothing is deployed.
+      deployment: false # A branch gate; nothing is deployed.
     permissions:
       contents: write # Read draft releases, upload the files and publish the release.
       actions: read # Read the release run, its request and its artifacts.
       attestations: read # Verify the published digests' attestations.
+      id-token: write # Mint the publisher token through workload federation.
     outputs:
       publish: ${{ steps.verify.outcome == 'success' && 'true' || 'false' }}
       published: ${{ steps.publish.outputs.published || 'false' }}
@@ -214,13 +224,13 @@ jobs:
       - name: Generate a publisher token
         id: publisher-token
         if: ${{ steps.request.outputs.publish == 'true' }}
-        uses: archestra-ai/.github/actions/github-app-token@v1.50.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
+          client-id: ${{ inputs.client-id }}
           owner: archestra-ai
           repositories: release-publisher
           permission-actions: read # Find the publisher run and download what it returned.
-          app-id: ${{ secrets.APP_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          skip-token-revoke: false
 
       # The publisher run succeeded and every public name holds the digest
       # this repository attested.
@@ -234,7 +244,8 @@ jobs:
           request-file: ${{ steps.request.outputs.request-file }}
           signer-repository: ${{ github.repository }}
           signer-workflow: ${{ github.repository }}/${{ inputs.release-workflow }}
-          requester: archestra-releaser[bot]
+          # The release App's bot login, which must have dispatched the request.
+          requester: ${{ steps.publisher-token.outputs.app-slug }}[bot]
           image-tag: ${{ inputs.image-tag }}
           chart-repositories: ${{ inputs.chart-repositories }}
 
