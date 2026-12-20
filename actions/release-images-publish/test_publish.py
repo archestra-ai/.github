@@ -62,13 +62,18 @@ class GitHubApi:
     def __init__(self):
         self.requests = []
         self.minted = 0
+        self.oidc = 0
 
     def urlopen(self, request, timeout=None):
         self.requests.append((request.get_method(), request.full_url, request.get_header("Authorization"),
                               json.loads(request.data) if request.data else None))
-        if request.full_url.endswith("/repos/archestra-ai/release-images/installation"):
+        path = request.full_url.split("?")[0]
+        if request.full_url.startswith("https://oidc.example/"):
+            self.oidc += 1
+            body = {"value": f"oidc-{self.oidc}"}
+        elif path.endswith("/repos/archestra-ai/release-images/installation"):
             body = {"id": 55}
-        elif request.full_url.endswith("/app/installations/55/access_tokens"):
+        elif path.endswith("/app/installations/55/access_tokens"):
             self.minted += 1
             body = {"token": f"minted-{self.minted}"}
         else:
@@ -179,6 +184,31 @@ class PublishTests(unittest.TestCase):
         # Every minted token is revoked when the wait ends.
         revoked = [request[2] for request in self.api.requests if request[0] == "DELETE"]
         self.assertEqual(revoked, [f"token minted-{n}" for n in range(1, self.api.minted + 1)])
+
+    def test_a_client_id_mints_new_tokens_through_actions_oidc(self):
+        # Two hours of polls: each new token signs in with a new Actions OIDC
+        # token and the App's client ID, never a key.
+        gh = Gh(statuses=["waiting"] * 12)
+        self.publish(gh, minutes_per_poll=10, PUBLISH_APP_CLIENT_ID="Iv23abc",
+                     ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/token?api-version=2.0",
+                     ACTIONS_ID_TOKEN_REQUEST_TOKEN="request-token")
+        self.assertGreaterEqual(self.api.minted, 2)
+        self.assertEqual(self.api.oidc, self.api.minted)
+        self.assertFalse(any(call[0] == "openssl" for call in gh.calls))
+        oidc = next(request for request in self.api.requests if request[1].startswith("https://oidc.example/"))
+        self.assertEqual(oidc[1], "https://oidc.example/token?api-version=2.0&audience=https%3A%2F%2Fgithub.com%2Flogin%2Foauth")
+        self.assertEqual(oidc[2], "Bearer request-token")
+        installation, mint = [request for request in self.api.requests if "api.github.com" in request[1]][:2]
+        self.assertEqual(installation[:3], ("GET", "https://api.github.com/repos/archestra-ai/release-images/installation?client_id=Iv23abc", "Bearer oidc-1"))
+        self.assertEqual(mint[:3], ("POST", "https://api.github.com/app/installations/55/access_tokens?client_id=Iv23abc", "Bearer oidc-1"))
+        self.assertEqual(mint[3], {"repositories": ["release-images"],
+                                   "permissions": {"contents": "write", "actions": "read"}})
+
+    def test_a_client_id_without_id_token_write_sends_nothing(self):
+        gh = Gh()
+        with self.assertRaisesRegex(ValueError, "id-token: write"):
+            self.publish(gh, PUBLISH_APP_CLIENT_ID="Iv23abc")
+        self.assertIsNone(gh.dispatched)
 
     def test_a_failed_poll_mints_a_new_token_and_carries_on(self):
         gh = Gh(statuses=["waiting", "401", "waiting"])

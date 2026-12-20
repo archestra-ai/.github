@@ -7,11 +7,14 @@ artifacts, and puts "[<request id>]" at the end of its run name, which is how
 this script finds the run: the dispatch API returns no run ID.
 
 A release can wait hours for its approval, and an App installation token
-lasts one hour. Given the App's ID and private key (PUBLISH_APP_ID,
-PUBLISH_APP_PRIVATE_KEY), the wait mints a new token, for the publisher
-repository only, before the current one is 45 minutes old and after a failed
-poll. Without them it polls with GH_TOKEN, so the wait ends when that token
-expires. A failed poll (an expired token, a GitHub 5xx) is retried; only
+lasts one hour. Given the App's client ID (PUBLISH_APP_CLIENT_ID), the wait
+mints a new token, for the publisher repository only, before the current one
+is 45 minutes old and after a failed poll. It signs in with a new GitHub
+Actions OIDC token each time (the App's workload federation policy trusts the
+calling workflow), so the job needs `id-token: write`. Given the App's ID and
+private key instead (PUBLISH_APP_ID, PUBLISH_APP_PRIVATE_KEY), it signs in
+with the key. With neither it polls with GH_TOKEN, so the wait ends when that
+token expires. A failed poll (an expired token, a GitHub 5xx) is retried; only
 MAX_POLL_FAILURES in a row fail the step.
 
 PUBLISH_WAIT=false hands the request off instead: the step ends once the
@@ -32,6 +35,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -47,6 +51,8 @@ MAX_POLL_FAILURES = 10
 # Installation tokens last 60 minutes; replace one well before that.
 TOKEN_REFRESH_AFTER = 45 * 60
 GITHUB_API = "https://api.github.com"
+# The audience GitHub accepts an Actions OIDC token for, to authenticate as an App.
+OIDC_AUDIENCE = "https://github.com/login/oauth"
 
 
 def main(environment):
@@ -57,6 +63,9 @@ def main(environment):
     wait_for_run = environment.get("PUBLISH_WAIT", "true")
     if wait_for_run not in ("true", "false"):
         raise ValueError("wait must be true or false")
+    if wait_for_run == "true" and environment.get("PUBLISH_APP_CLIENT_ID") and not (
+            environment.get("ACTIONS_ID_TOKEN_REQUEST_URL") and environment.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")):
+        raise ValueError("client-id mints through GitHub Actions OIDC: the job needs id-token: write")
     if environment.get("PUBLISH_REQUEST_FILE"):
         Path(environment["PUBLISH_REQUEST_FILE"]).write_text(json.dumps(request, indent=2, sort_keys=True) + "\n")
     gh("api", "-X", "POST", f"repos/{repository}/dispatches", "--input", "-",
@@ -103,19 +112,25 @@ def wait(repository, run_id, tokens):
 
 class Tokens:
     """The token for the publisher repository: GH_TOKEN at first, then, when
-    the App's key is given, a new installation token before the current one
-    is TOKEN_REFRESH_AFTER old, or after a failed poll."""
+    the App's client ID (or its ID and key) is given, a new installation token
+    before the current one is TOKEN_REFRESH_AFTER old, or after a failed poll."""
 
     def __init__(self, environment, repository):
         self.token = environment["GH_TOKEN"]
+        self.client_id = environment.get("PUBLISH_APP_CLIENT_ID", "")
         self.app_id = environment.get("PUBLISH_APP_ID", "")
         self.private_key = environment.get("PUBLISH_APP_PRIVATE_KEY", "").replace("\\n", "\n")
+        self.oidc_url = environment.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")
+        self.oidc_token = environment.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
         self.owner, self.name = repository.split("/")
         self.minted_at = time.time()
         self.minted = []
 
+    def can_mint(self):
+        return bool(self.client_id or (self.app_id and self.private_key))
+
     def current(self):
-        if self.app_id and self.private_key and time.time() - self.minted_at >= TOKEN_REFRESH_AFTER:
+        if self.can_mint() and time.time() - self.minted_at >= TOKEN_REFRESH_AFTER:
             self.refresh()
         return self.token
 
@@ -123,9 +138,14 @@ class Tokens:
         self.minted_at = 0
 
     def refresh(self):
-        jwt = self.jwt()
-        installation = api("GET", f"/repos/{self.owner}/{self.name}/installation", f"Bearer {jwt}")
-        token = api("POST", f"/app/installations/{installation['id']}/access_tokens", f"Bearer {jwt}",
+        if self.client_id:
+            # GitHub takes the Actions OIDC token in place of the App's JWT
+            # when the request names the App's client ID.
+            bearer, query = self.actions_id_token(), f"?client_id={urllib.parse.quote(self.client_id)}"
+        else:
+            bearer, query = self.jwt(), ""
+        installation = api("GET", f"/repos/{self.owner}/{self.name}/installation{query}", f"Bearer {bearer}")
+        token = api("POST", f"/app/installations/{installation['id']}/access_tokens{query}", f"Bearer {bearer}",
                     {"repositories": [self.name], "permissions": {"contents": "write", "actions": "read"}})["token"]
         print(f"::add-mask::{token}")
         self.token, self.minted_at = token, time.time()
@@ -138,6 +158,16 @@ class Tokens:
                 api("DELETE", "/installation/token", f"token {token}")
             except (OSError, ValueError) as error:
                 print(f"Could not revoke a publisher token: {error}")
+
+    def actions_id_token(self):
+        """A new GitHub Actions OIDC token for OIDC_AUDIENCE (each lasts minutes)."""
+        separator = "&" if "?" in self.oidc_url else "?"
+        url = f"{self.oidc_url}{separator}audience={urllib.parse.quote(OIDC_AUDIENCE, safe='')}"
+        request = urllib.request.Request(url, headers={"Authorization": f"Bearer {self.oidc_token}"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            token = json.loads(response.read())["value"]
+        print(f"::add-mask::{token}")
+        return token
 
     def jwt(self):
         now = int(time.time())

@@ -2,7 +2,7 @@ name: Publish through release-publisher
 description: Ask archestra-ai/release-publisher to publish attested staged images and charts to their public names, and wait for its run.
 inputs:
   token:
-    description: Token of the project's release App for the publisher repository, with Contents write (dispatch) and Actions read (watch). Without `app-id` and `private-key`, the wait ends when this token expires.
+    description: Token of the project's release App for the publisher repository, with Contents write (dispatch) and Actions read (watch). Without `client-id` (or `app-id` and `private-key`), the wait ends when this token expires.
     required: true
   project:
     description: Project name, as projects/<project>.json in the publisher repository.
@@ -28,8 +28,17 @@ inputs:
   gate:
     description: true asks for the release approval on a dry run, which otherwise needs none, to exercise it. Every other release, prereleases included, always needs it.
     default: "false"
+  client-id:
+    description: >-
+      Client ID of the release App that `token` belongs to. The wait mints a new
+      token for the publisher repository before the current one expires
+      (installation tokens last an hour; an approval can take longer), through
+      the job's GitHub Actions OIDC token: the job needs `id-token: write`, and
+      the App needs a workload federation policy that trusts the calling
+      workflow.
+    default: ""
   app-id:
-    description: ID of the release App that `token` belongs to. With `private-key`, the wait mints a new token for the publisher repository before the current one expires (installation tokens last an hour; an approval can take longer).
+    description: ID of the release App that `token` belongs to, for an App with a private key; prefer `client-id`. With `private-key`, the wait mints a new token for the publisher repository before the current one expires (installation tokens last an hour; an approval can take longer).
     default: ""
   private-key:
     description: Private key of that App.
@@ -67,6 +76,7 @@ runs:
         PUBLISH_SMOKE: ${{ inputs.smoke }}
         PUBLISH_GATE: ${{ inputs.gate }}
         PUBLISHER_REPOSITORY: ${{ inputs.publisher-repository }}
+        PUBLISH_APP_CLIENT_ID: ${{ inputs.client-id }}
         PUBLISH_APP_ID: ${{ inputs.app-id }}
         PUBLISH_APP_PRIVATE_KEY: ${{ inputs.private-key }}
         PUBLISH_WAIT: ${{ inputs.wait }}
