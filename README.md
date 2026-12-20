@@ -76,8 +76,8 @@ This keeps the scan policy consistent across repositories and avoids per-reposit
 [`release-please.yml`](.github/workflows/release-please.yml) is a reusable workflow that runs Release Please for the calling repository. It always authenticates as a GitHub App and never uses the job's `GITHUB_TOKEN`, which the organization does not allow to create or approve pull requests.
 
 - The App token is scoped to the calling repository with `contents: write` and `pull-requests: write` only. The App must be installed on that repository.
-- Callers pass the App's ID and private key as the `APP_ID` and `APP_PRIVATE_KEY` secrets and can call it with `permissions: {}`.
-- Keep the key in a deployment environment that only release branches can deploy to, and name it in the `environment` input. The calling job cannot set `environment` on a reusable workflow, so this workflow's job does; the caller still passes the secrets by name (`APP_ID: ${{ secrets.APP_ID }}`), and GitHub resolves them from that environment.
+- Callers pass the App's client ID as `client-id` and grant `id-token: write` only. The App has no private key: it signs in through workload federation, and its policies trust the caller's workflow file, one policy per branch it releases from. Give each repository its own release App, installed on that repository only (and on release-publisher when it publishes there).
+- `environment` optionally runs the job in a deployment environment, as a branch gate. The policy's branch already limits where the token can be minted.
 - The job creates releases for merged release PRs first, then creates or updates release PRs. `skip-github-release` and `skip-github-pull-request` turn either pass off, so a caller that needs its own steps in between calls the workflow twice.
 - Outputs mirror `googleapis/release-please-action` for the root package (`release_created`, `tag_name`, `version`, ...) and for PRs (`prs_created`, `pr`, `prs`). Per-path outputs come from the `releases` JSON, for example `fromJSON(needs.release-please.outputs.releases)['platform--version']`.
 - Keep cloud sign-in (for example Google Workload Identity) in the caller's jobs. A job inside this workflow presents `archestra-ai/.github/.github/workflows/release-please.yml` as its `job_workflow_ref`, not the caller's file.
@@ -90,7 +90,7 @@ This repository releases itself with Release Please ([`release.yml`](.github/wor
 
 - Merges to `main` keep one `chore(main): release X.Y.Z` pull request up to date. It carries the next version and the changelog, computed from the conventional commit titles since the last release: `feat` bumps the minor, a breaking change (`!`) the major, anything else the patch.
 - Merging it creates the `vX.Y.Z` tag on the merge commit, the GitHub release and the `CHANGELOG.md` entry. The tags keep the form callers pin (`@<full sha> # vX.Y.Z`) and Dependabot follows.
-- The archestra-releaser App opens the PR and creates the release. Its ID and key (`APP_ID`, `APP_PRIVATE_KEY`) live in this repository's `releaser` environment, which only `main` can deploy to.
+- The archestra-github-releaser App opens the PR and creates the release. It is installed on this repository only and has no private key: its workload federation policy trusts `release.yml` on `main`, and `release.yml` passes its client ID (the `ARCHESTRA_GITHUB_RELEASER_GITHUB_APP_CLIENT_ID` variable).
 - The config and current version live in [`.github/release-please/`](.github/release-please/). Release Please started at `1.25.0` (`v1.25.0` = `7e43fad`), so the first release PR lists only the changes after it.
 
 ## Release publisher
@@ -99,7 +99,7 @@ This repository releases itself with Release Please ([`release.yml`](.github/wor
 
 - Attest build provenance with [`attest-provenance.yml`](#build-provenance) before this one, in the same run.
 - Pass the staged digests as the `images` JSON. Charts and release assets come from artifacts of the calling run (`chart-artifact`, `asset-artifact`); `return-artifact` copies what the publisher returns (a Terraform provider's signed `release-assets`) into the calling run.
-- Keep the release App's key in a deployment environment that only release refs can use, and name it in `environment`, as with Release Please.
+- Pass the project's release App as `client-id`. It has no private key: it is installed on the calling repository and on release-publisher, and its workload federation policy trusts the caller's release workflow on each branch it releases from. The calling job grants `id-token: write`.
 - Steps after the publish (a GitHub release, notifications) stay in caller jobs that need this one.
 - When nobody approves a release in time, the job fails after 360 minutes while the publisher run keeps waiting. Retry in the calling run once an approver is around: **Re-run failed jobs** re-runs this wait without the attest job (the publisher accepts an attestation from an earlier attempt of the same run), and the new request asks for a new approval. The publisher is idempotent. archestra re-runs all jobs instead (see the publisher's README, "Retry a failed publish").
 

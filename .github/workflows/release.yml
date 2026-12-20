@@ -27,13 +27,10 @@ concurrency:
 jobs:
   release-please:
     name: Maintain release PRs
-    permissions: {} # The reusable workflow writes with the App token only.
+    permissions:
+      id-token: write # Mints the release App token through workload federation; it writes with that token only.
     uses: $/.github/workflows/release-please.yml
     with:
-      # The archestra-releaser App's ID and key live only in this
-      # environment, which only main can deploy to (archestra-ai/infra
-      # github/org/environments.tf).
-      environment: releaser
-    secrets:
-      APP_ID: ${{ secrets.APP_ID }}
-      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+      # The archestra-github-releaser App, installed on this repository only.
+      # Its federation policy trusts this file on main.
+      client-id: ${{ vars.ARCHESTRA_GITHUB_RELEASER_GITHUB_APP_CLIENT_ID }}

@@ -53,9 +53,11 @@
 # The wait outlives the one-hour App installation token: the action mints a
 # new one, for the publisher repository only, every 45 minutes.
 #
-# Keep the release App's key in an environment that only release refs can use,
-# and name it in `environment`. A job that calls a reusable workflow cannot set
-# `environment` itself, so the job here does.
+# The project's release App (`client-id`) signs in through workload
+# federation, with no stored key: install it on the calling repository and on
+# release-publisher, and give it a federation policy that trusts the caller's
+# release workflow on each branch it releases from. Its bot login is the
+# requester the project's publisher config lists.
 #
 # Usage:
 #
@@ -64,29 +66,32 @@
 #       needs: attest
 #       permissions:
 #         actions: read # download this run's chart and asset artifacts
-#         id-token: write # sign the image contents attestations
+#         id-token: write # sign the image contents attestations; mint the release App's token
 #         attestations: write # store them
 #         packages: read # pull the staged images to scan them
 #       uses: archestra-ai/.github/.github/workflows/release-publish.yml@<sha> # vX.Y.Z
 #       with:
-#         environment: releaser
+#         client-id: ${{ vars.<APP>_GITHUB_APP_CLIENT_ID }}
 #         project: openappa
 #         version: ${{ needs.attest.outputs.version }}
 #         images: ${{ needs.attest.outputs.images }}
 #         latest: stable
 #         chart-artifact: release-charts
-#       secrets:
-#         APP_ID: ${{ secrets.APP_ID }}
-#         APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
 name: Publish through release-publisher
 
 on:
   workflow_call:
     inputs:
+      client-id:
+        description: >-
+          Client ID of the project's release App: installed on release-publisher,
+          with a workload federation policy that trusts the calling workflow.
+        type: string
+        required: true
       environment:
         description: >-
-          Deployment environment that holds APP_ID and APP_PRIVATE_KEY. Empty
-          runs the job outside any environment.
+          Deployment environment the publish job runs in, as a branch gate.
+          Empty runs the job outside any environment.
         type: string
         default: ""
       project:
@@ -173,12 +178,6 @@ on:
         type: boolean
         default: true
     secrets:
-      APP_ID:
-        description: ID of the project's release App, installed on the publisher repository.
-        required: true
-      APP_PRIVATE_KEY:
-        description: Private key of that GitHub App.
-        required: true
       DHI_TOKEN:
         description: >-
           Docker access token of the `archestra` Docker account (the DOCKERHUB_DHI_TOKEN organization secret),
@@ -327,13 +326,14 @@ jobs:
     # did not merge it; a waiting job waits with it, up to the longest a
     # GitHub-hosted job may run. A hand-off only sends the request.
     timeout-minutes: ${{ inputs.wait && 360 || 15 }}
-    # The environment only holds the App key; nothing is deployed, so no
-    # deployment record is created. An empty name runs outside any environment.
+    # Nothing is deployed, so no deployment record is created. An empty name
+    # runs outside any environment.
     environment:
       name: ${{ inputs.environment }}
       deployment: false
     permissions:
       actions: read # download this run's chart and asset artifacts
+      id-token: write # mint the publisher tokens through workload federation
     outputs:
       run-url: ${{ steps.publish.outputs.run-url }}
       run-id: ${{ steps.publish.outputs.run-id }}
@@ -379,10 +379,9 @@ jobs:
 
       - name: Generate a publisher token
         id: publisher-token
-        uses: actions/create-github-app-token@v3.4.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
-          app-id: ${{ secrets.APP_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          client-id: ${{ inputs.client-id }}
           owner: archestra-ai
           repositories: ${{ steps.request.outputs.publisher }}
           # Send the repository_dispatch, watch the run and download what it returns.
@@ -392,7 +391,7 @@ jobs:
 
       - name: Publish through release-publisher
         id: publish
-        uses: archestra-ai/.github/actions/release-images-publish@v1.50.0
+        uses: archestra-ai/.github/actions/release-images-publish@v1.55.0
         with:
           token: ${{ steps.publisher-token.outputs.token }}
           project: ${{ inputs.project }}
@@ -408,8 +407,7 @@ jobs:
           request-file: release-publish/request.json
           # Mint a new token before each one expires: an approval can take
           # longer than the hour an installation token lasts.
-          app-id: ${{ secrets.APP_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          client-id: ${{ inputs.client-id }}
 
       # What the caller's finishing workflow checks the publication against.
       # Kept longer than a request can wait for its approval (30 days).
@@ -425,10 +423,9 @@ jobs:
       - name: Generate a token for what the publisher returns
         id: return-token
         if: ${{ inputs.return-artifact != '' }}
-        uses: actions/create-github-app-token@v3.4.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
-          app-id: ${{ secrets.APP_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          client-id: ${{ inputs.client-id }}
           owner: archestra-ai
           repositories: ${{ steps.request.outputs.publisher }}
           permission-actions: read

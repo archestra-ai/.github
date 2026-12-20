@@ -7,8 +7,11 @@
 # - The token is scoped to the calling repository only, with contents and
 #   pull-requests write. Pull-requests write also covers release PR labels and
 #   comments, so the token never requests issues.
-# - The job holds no GITHUB_TOKEN permissions. Callers can call it with
-#   `permissions: {}`.
+# - The App signs in through workload federation: the job presents its
+#   GitHub Actions OIDC token, and the App's federation policy trusts the
+#   caller's workflow file on the branch it runs on. No App key is stored
+#   anywhere. The job holds no GITHUB_TOKEN permissions; the caller grants
+#   `id-token: write` only.
 #
 # The job runs two Release Please passes in this order, so a release created
 # for a merged release PR (and its tag) exists before the next release PR is
@@ -24,22 +27,20 @@
 # job that runs here presents this file as its `job_workflow_ref`, so it no
 # longer matches trust that names the caller's workflow file.
 #
-# Keep the App's key in an environment that only release branches can use,
-# and name it in `environment`. A job that calls a reusable
-# workflow cannot set `environment` itself, so the job here does. The caller
-# still passes the secrets by name: GitHub resolves them from that environment.
+# Give each repository its own release App, installed on that repository
+# only, with one federation policy per workflow file and branch it releases
+# from (archestra-ai/infra .claude/skills/github-app-workflow-tokens). The
+# policy matches the caller's workflow file, not this one.
 #
 # Usage:
 #
 #   jobs:
 #     release-please:
-#       permissions: {}
+#       permissions:
+#         id-token: write # The release App's token is minted through workload federation.
 #       uses: archestra-ai/.github/.github/workflows/release-please.yml@<sha> # vX.Y.Z
 #       with:
-#         environment: releaser
-#       secrets:
-#         APP_ID: ${{ secrets.APP_ID }}
-#         APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+#         client-id: ${{ vars.<APP>_GITHUB_APP_CLIENT_ID }}
 #
 #   Downstream jobs read `needs.release-please.outputs.<name>`. Per-path
 #   outputs of a multi-package manifest come from the `releases` JSON, for
@@ -69,20 +70,19 @@ on:
         description: Skip the pass that creates or updates release PRs.
         type: boolean
         default: false
+      client-id:
+        description: >-
+          Client ID of the repository's release App: installed on the calling
+          repository with contents and pull-requests write, with a workload
+          federation policy that trusts the calling workflow.
+        type: string
+        required: true
       environment:
         description: >-
-          Deployment environment that holds APP_ID and APP_PRIVATE_KEY. Empty
-          runs the job outside any environment, with the caller's repository or
-          organization secrets.
+          Deployment environment the job runs in, as a branch gate. Empty runs
+          the job outside any environment.
         type: string
         default: ""
-    secrets:
-      APP_ID:
-        description: ID of a GitHub App installed on the calling repository with contents and pull-requests write.
-        required: true
-      APP_PRIVATE_KEY:
-        description: Private key of that GitHub App.
-        required: true
     outputs:
       releases_created:
         description: "'true' when the release pass created at least one release."
@@ -137,12 +137,13 @@ jobs:
     name: Release Please
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # The environment only holds the App key; nothing is deployed, so no
-    # deployment record is created. An empty name runs outside any environment.
+    # Nothing is deployed, so no deployment record is created. An empty name
+    # runs outside any environment.
     environment:
       name: ${{ inputs.environment }}
       deployment: false
-    permissions: {} # Every GitHub write uses the App token below.
+    permissions:
+      id-token: write # Mints the App token through workload federation; every GitHub write uses it.
     outputs:
       releases_created: ${{ steps.releases.outputs.releases_created || 'false' }}
       paths_released: ${{ steps.releases.outputs.paths_released || '[]' }}
@@ -169,10 +170,9 @@ jobs:
 
       - name: Create GitHub App token
         id: app-token
-        uses: actions/create-github-app-token@v3.4.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
-          app-id: ${{ secrets.APP_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          client-id: ${{ inputs.client-id }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ steps.repository.outputs.name }}
           permission-contents: write
