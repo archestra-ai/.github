@@ -789,5 +789,133 @@ class MainTests(PolicyTest):
         self.assertIn("Passed with warnings.", output)
 
 
+class ReleasePublishingTests(PolicyTest):
+    def publishing(self, files):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for path, content in files.items():
+                target = root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(textwrap.dedent(content))
+            return policy.check_release_publishing(policy.Repository(root))
+
+    def steps(self, steps):
+        return self.publishing(
+            {".github/workflows/release.yml": "on: push\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n" + steps}
+        )
+
+    def run_step(self, script):
+        body = "\n".join("          " + line for line in textwrap.dedent(script).strip().splitlines())
+        return self.steps(f"      - run: |\n{body}\n")
+
+    def test_publishing_commands_fail(self):
+        for script in (
+            'gh release create "$TAG" dist/*',
+            'gh release upload "$TAG" dist/x.tgz --clobber',
+            'gh release edit "$TAG" --draft=false',
+            "npm publish --access public",
+            "pnpm --filter cli publish",
+            "yarn npm publish",
+            "cargo publish -p crate",
+            "uv publish",
+            "twine upload dist/*",
+            "up xpkg push xpkg.upbound.io/archestra/provider:v1",
+            "goreleaser release --clean",
+            "docker push archestra/platform:1.0.0",
+            "docker push docker.io/archestra/platform:1.0.0",
+            "docker push ghcr.io/archestra-ai/platform:1.0.0",
+            "helm push chart.tgz oci://ghcr.io/archestra-ai/helm-charts",
+            "crane copy ghcr.io/archestra-ai/ci/x@sha256:abc ghcr.io/archestra-ai/x:1",
+            "docker buildx imagetools create --tag archestra/platform:1 ghcr.io/archestra-ai/ci/platform:1",
+        ):
+            with self.subTest(script=script):
+                findings = self.run_step(script)
+                self.assertEqual(len(findings), 1, findings)
+                self.assertEqual(findings[0].level, policy.FAIL)
+
+    def test_staging_private_and_local_names_pass(self):
+        for script in (
+            "docker push ghcr.io/archestra-ai/ci/platform:${SHA}",
+            "docker push us-central1-docker.pkg.dev/project/repo/image:1",
+            "helm push chart.tgz oci://ghcr.io/archestra-ai/ci/charts",
+            "skopeo copy docker://ghcr.io/archestra-ai/p4-shim:1 docker://localhost:5001/archestra-ai/p4-shim:1",
+            "gh release view \"$TAG\"",
+            "gh release download \"$TAG\" --pattern '*.tgz'",
+            "npm publish --dry-run",
+            "cargo publish --dry-run -p crate",
+        ):
+            with self.subTest(script=script):
+                self.assertEqual(self.run_step(script), [])
+
+    def test_publishing_actions_fail(self):
+        for action in ("softprops/action-gh-release@v2", "goreleaser/goreleaser-action@v7", "pypa/gh-action-pypi-publish@v1"):
+            with self.subTest(action=action):
+                self.assertEqual(len(self.steps(f"      - uses: {action}\n")), 1)
+
+    def test_build_push_action_fails_only_for_a_public_name(self):
+        public = """\
+      - uses: docker/build-push-action@v6
+        with:
+          context: archestra/platform
+          push: true
+          tags: |
+            archestra/platform:1.0.0
+"""
+        self.assertEqual(len(self.steps(public)), 1)
+        self.assertEqual(self.steps(public.replace("push: true", "push: false")), [])
+        staging = public.replace("archestra/platform:1.0.0", "ghcr.io/archestra-ai/ci/platform:1.0.0")
+        self.assertEqual(self.steps(staging), [])
+
+    def test_goreleaser_without_publishing_passes(self):
+        for args in ("release --clean --skip=publish,sign", "release --snapshot --clean", "build --single-target"):
+            with self.subTest(args=args):
+                step = f"      - uses: goreleaser/goreleaser-action@v7\n        with:\n          args: {args}\n"
+                self.assertEqual(self.steps(step), [])
+                self.assertEqual(self.run_step(f"goreleaser {args}"), [])
+        step = "      - uses: goreleaser/goreleaser-action@v7\n        with:\n          args: release --clean\n"
+        self.assertEqual(len(self.steps(step)), 1)
+
+    def test_docker_hub_login_fails(self):
+        self.assertEqual(len(self.steps("      - uses: docker/login-action@v3\n        with:\n          username: x\n")), 1)
+        self.assertEqual(
+            len(self.steps("      - uses: docker/login-action@v3\n        with:\n          registry: docker.io\n")), 1
+        )
+        for registry in ("ghcr.io", "dhi.io", "us-docker.pkg.dev"):
+            with self.subTest(registry=registry):
+                step = f"      - uses: docker/login-action@v3\n        with:\n          registry: {registry}\n"
+                self.assertEqual(self.steps(step), [])
+
+    def test_allow_marker_on_the_step(self):
+        marked = """\
+      # supply-chain-policy: allow-publish Release Please flow; publishes the draft
+      - run: gh release edit "$TAG" --draft=false
+"""
+        self.assertEqual(self.steps(marked), [])
+        inside = """\
+      - name: Publish
+        # supply-chain-policy: allow-publish release-publisher
+        uses: docker/login-action@v3
+"""
+        self.assertEqual(self.steps(inside), [])
+
+    def test_a_github_release_with_an_app_token_passes(self):
+        step = """\
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ steps.release-app.outputs.token }}
+        run: gh release edit "$TAG" --draft=false
+"""
+        self.assertEqual(self.steps(step), [])
+        self.assertEqual(len(self.steps(step.replace("steps.release-app.outputs.token", "github.token"))), 1)
+        push = step.replace('gh release edit "$TAG" --draft=false', "docker push archestra/platform:1")
+        self.assertEqual(len(self.steps(push)), 1)
+
+    def test_a_publish_in_a_comment_passes(self):
+        self.assertEqual(self.run_step("echo build # then gh release create"), [])
+
+    def test_developer_scripts_are_not_checked(self):
+        self.assertEqual(self.publishing({"scripts/release-local.sh": "npm publish\n"}), [])
+
+
 if __name__ == "__main__":
     unittest.main()
