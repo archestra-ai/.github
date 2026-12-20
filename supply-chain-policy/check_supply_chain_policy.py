@@ -80,6 +80,7 @@ def check_repository(root: Path) -> list[Finding]:
     findings += check_base_images(repo)
     findings += check_ci_installs(repo)
     findings += check_composite_action_pins(repo)
+    findings += check_release_publishing(repo)
     return sorted(findings, key=lambda f: (f.level != FAIL, f.path, f.message))
 
 
@@ -1326,6 +1327,170 @@ def check_js_lockfiles(repo: Repository) -> list[Finding]:
             )
         )
     return findings
+
+
+# =============================================================================
+# Release publishing
+# =============================================================================
+
+
+def check_release_publishing(repo: Repository) -> list[Finding]:
+    """Nothing CI runs publishes a release or a public package directly.
+
+    Public artifacts go through release-publisher or a reviewed release path
+    (see "Release publishing" in README.md). A step that is such a path carries
+    an allow marker naming it, and the second-approval ruleset on CI paths
+    reviews the marker with the step."""
+    findings = []
+    for path in sorted(enforced_scripts(repo)):
+        lines = fold_continuations(repo.text(path).splitlines())
+        texts = [text for _, text in lines]
+        for index, (number, line) in enumerate(lines):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            code = strip_trailing_comment(line)
+            what = publishing(code) or publishing_step(texts, index, code)
+            if what and not step_has_marker(texts, index, PUBLISH_ALLOW_MARKER):
+                findings.append(
+                    Finding(
+                        FAIL,
+                        path,
+                        f"Line {number}: `{shorten(stripped)}` {what} outside the release flow.",
+                        "Publish through release-publisher (`release-publish.yml`) or the repository's "
+                        "Release Please and release App path; see the infra skill "
+                        "releasing-public-artifacts. If this step is that reviewed path, add "
+                        f"`# {PUBLISH_ALLOW_MARKER} <reason>` on the line or just above it.",
+                    )
+                )
+    return findings
+
+
+def publishing(code: str) -> str | None:
+    for pattern, what in PUBLISH_COMMANDS:
+        if pattern.search(code):
+            return what
+    push = REGISTRY_PUSH.search(code)
+    if push and PUBLIC_NAME.search(push_destination(code[push.start() :], push.group("verb"))):
+        return "pushes to a public registry name"
+    uses = USES.search(code)
+    if uses and uses.group(1).lower() in PUBLISH_ACTIONS:
+        return PUBLISH_ACTIONS[uses.group(1).lower()]
+    return None
+
+
+def publishing_step(lines: list[str], index: int, code: str) -> str | None:
+    """`docker/build-push-action` and `bake-action` pushing a public name, and
+    `docker/login-action` signing in to Docker Hub."""
+    uses = USES.search(code)
+    if not uses:
+        return None
+    action = uses.group(1).lower()
+    step = "\n".join(strip_trailing_comment(line) for line in step_lines(lines, index))
+    if action in ("docker/build-push-action", "docker/bake-action"):
+        if re.search(r"^\s*push:\s*(?:true|['\"]true['\"])\s*$", step, re.M) and PUBLIC_NAME.search(
+            key_value(step, "tags")
+        ):
+            return "builds and pushes a public image name"
+    if action == "docker/login-action":
+        registry = re.search(r"^\s*registry:\s*['\"]?([^'\"\s]+)", step, re.M)
+        if registry is None or registry.group(1).lower() in DOCKER_HUB_REGISTRIES:
+            return "signs in to Docker Hub, whose push credentials only release-publisher holds,"
+    return None
+
+
+def key_value(step: str, key: str) -> str:
+    """The text of `key:` in a step's `with:`, including a block scalar or
+    list on the lines below it."""
+    lines = step.splitlines()
+    for start, line in enumerate(lines):
+        match = re.match(rf"^(\s*){key}:(.*)$", line)
+        if not match:
+            continue
+        indent = len(match.group(1))
+        value = [match.group(2)]
+        for following in lines[start + 1 :]:
+            if following.strip() and len(following) - len(following.lstrip()) <= indent:
+                break
+            value.append(following)
+        return "\n".join(value)
+    return ""
+
+
+def step_lines(lines: list[str], index: int) -> list[str]:
+    """The workflow step that starts on or contains lines[index]: from the
+    line through the lines indented deeper than the step's `- `."""
+    start = index
+    while start > 0 and not lines[start].lstrip().startswith("- "):
+        start -= 1
+    indent = len(lines[start]) - len(lines[start].lstrip())
+    end = start + 1
+    while end < len(lines):
+        line = lines[end]
+        if line.strip() and len(line) - len(line.lstrip()) <= indent:
+            break
+        end += 1
+    return lines[start:end]
+
+
+def step_has_marker(lines: list[str], index: int, marker: str) -> bool:
+    """The marker is on the line, on one of the 8 non-blank lines above it, or
+    anywhere in the workflow step the line belongs to."""
+    return has_marker(lines, index, marker) or any(marker in line for line in step_lines(lines, index))
+
+
+PUBLISH_ALLOW_MARKER = "supply-chain-policy: allow-publish"
+CMD = r"(?:^|[\s;&|(`$\"'])"
+PUBLISH_COMMANDS = (
+    (re.compile(CMD + r"gh\s+release\s+(?:create|upload|edit)\b"), "creates or changes a GitHub release"),
+    (
+        re.compile(CMD + r"(?:npm|pnpm|bun)\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*publish\b(?!.*\s--dry-run\b)"),
+        "publishes an npm package",
+    ),
+    (re.compile(CMD + r"yarn\s+npm\s+publish\b"), "publishes an npm package"),
+    (re.compile(CMD + r"cargo\s+(?:\+\S+\s+)?publish\b(?!.*\s--dry-run\b)"), "publishes a crate"),
+    (re.compile(CMD + r"(?:twine\s+upload|uv\s+publish|poetry\s+publish)\b"), "publishes a Python package"),
+    (re.compile(CMD + r"gem\s+push\b"), "publishes a gem"),
+    (re.compile(CMD + r"(?:vsce|ovsx)\s+publish\b"), "publishes an editor extension"),
+    (re.compile(CMD + r"up\s+xpkg\s+push\b"), "pushes a Crossplane package"),
+    (re.compile(CMD + r"goreleaser\s+release\b"), "publishes a GoReleaser release"),
+)
+REGISTRY_PUSH = re.compile(
+    CMD + r"(?P<verb>docker\s+(?:image\s+)?push|docker\s+buildx\s+imagetools\s+create|helm\s+push"
+    r"|crane\s+(?:push|copy|cp|tag)|skopeo\s+copy|oras\s+(?:push|copy|cp)|regctl\s+image\s+copy)\b"
+)
+
+
+def push_destination(command: str, verb: str) -> str:
+    """The part of a push command that names where it writes: the last
+    argument of a copy (its source may be a public name), the `--tag` values of
+    `imagetools create`, and the whole command otherwise."""
+    words = [w.strip("\"'") for w in command.split()]
+    if re.search(r"copy|\bcp\b", verb):
+        arguments = [w for w in words if not w.startswith("-")]
+        return arguments[-1] if arguments else ""
+    if "imagetools" in verb:
+        return " ".join(
+            words[i + 1] if w in ("-t", "--tag") and i + 1 < len(words) else w.split("=", 1)[1]
+            for i, w in enumerate(words)
+            if w in ("-t", "--tag") or w.startswith("--tag=")
+        )
+    return command
+# Docker Hub (explicit, or an `archestra/` name with no registry) and the
+# organization's GHCR names outside the `ci/` staging prefix.
+PUBLIC_NAME = re.compile(
+    r"(?:(?:index\.|registry-1\.)?docker\.io/|ghcr\.io/archestra-ai/(?!ci/)|(?<![\w./-])archestra/[\w.-])",
+    re.I,
+)
+USES = re.compile(r"^\s*(?:-\s+)?uses:\s*['\"]?([\w.-]+/[\w.-]+)(?:/[^@\s'\"]*)?@")
+PUBLISH_ACTIONS = {
+    "softprops/action-gh-release": "creates or changes a GitHub release",
+    "ncipollo/release-action": "creates or changes a GitHub release",
+    "goreleaser/goreleaser-action": "runs GoReleaser, which publishes a release",
+    "pypa/gh-action-pypi-publish": "publishes a Python package",
+    "js-devtools/npm-publish": "publishes an npm package",
+}
+DOCKER_HUB_REGISTRIES = ("docker.io", "index.docker.io", "registry-1.docker.io", "registry.hub.docker.com")
 
 
 # =============================================================================

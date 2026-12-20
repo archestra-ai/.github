@@ -41,6 +41,7 @@ not block.
 | CI installs do not turn off the frozen lockfile (`pnpm install --no-frozen-lockfile`, `yarn install --no-immutable`) | fail |
 | CI and Dockerfiles install npm projects with `npm ci`, and Dockerfiles run `pnpm install --frozen-lockfile` | warn |
 | JavaScript projects with dependencies commit a lockfile | warn |
+| Nothing CI runs publishes directly: GitHub releases, npm, crates.io, PyPI and the like, Docker Hub or public `ghcr.io/archestra-ai` names, a Docker Hub login (see [Release publishing](#release-publishing)) | fail |
 
 \* Fails in what CI and image builds run: files under `.github/`, composite
 actions, Dockerfiles, and shell scripts that any of those name by path (for
@@ -87,6 +88,9 @@ IMAGE: ghcr.io/example/tool:latest
 run: curl -fsSL https://api.example.com/v1/status -o status.json
 ```
 
+Release publishing has its own marker, `supply-chain-policy: allow-publish`
+(see [Release publishing](#release-publishing)).
+
 These are not findings and need no marker: publishing a `latest` tag
 (`docker push`, `docker build --tag ...:latest`, `imagetools create`), requests
 that send data or read only a status (`-X POST`/`PUT`/`PATCH`/`DELETE`,
@@ -97,6 +101,40 @@ A download counts as verified when one of these appears in the 12 lines from
 it: `sha256sum -c`, `sha512sum -c`, `shasum -a 256 -c`, `cosign verify`,
 `gpg --verify`, `minisign -Vm`, `gh attestation verify`, `slsa-verifier verify`,
 or `openssl dgst` with `-verify` or a `test "$A" = "$B"` comparison.
+
+## Release publishing
+
+Public artifacts leave the organization through one of two reviewed paths: the
+release-publisher (`release-publish.yml`) for registry artifacts, or a
+repository's Release Please flow with its own release App for GitHub releases
+and Actions. The infra skill `releasing-public-artifacts` describes both. This
+rule fails a workflow, composite action or CI script that publishes any other
+way:
+
+- `gh release create`, `upload` or `edit`, and release actions
+  (`softprops/action-gh-release`, `ncipollo/release-action`,
+  `goreleaser/goreleaser-action`, `goreleaser release`)
+- `npm`, `pnpm`, `bun` and `yarn npm` `publish`, `cargo publish`,
+  `twine upload`, `uv publish`, `poetry publish`, `gem push`, `vsce`/`ovsx`
+  `publish`, `up xpkg push` (a `--dry-run` passes)
+- a push (`docker push`, `docker/build-push-action` with `push: true`,
+  `imagetools create`, `helm push`, `crane`, `skopeo`, `oras`, `regctl`) whose
+  destination is on Docker Hub (`docker.io/...`, or a bare `archestra/...`) or
+  a `ghcr.io/archestra-ai/...` name outside the `ci/` staging prefix
+- `docker/login-action` to Docker Hub: only release-publisher holds Docker Hub
+  push credentials. Other registries, `dhi.io` included, pass.
+
+A step that is one of the reviewed paths carries an allow marker with the
+reason, on the line, one of the eight non-blank lines above it, or anywhere in
+the step:
+
+```yaml
+# supply-chain-policy: allow-publish Release Please flow; publishes the draft the release App tagged
+- run: gh release edit "$TAG" --draft=false
+```
+
+The second-approval ruleset on CI and release paths reviews the marker with
+the step. Developer scripts that CI does not run are not checked.
 
 ## Base image signatures
 
