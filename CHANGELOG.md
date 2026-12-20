@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.55.0](https://github.com/archestra-ai/.github/compare/v1.54.0...v1.55.0) (2026-12-20)
+
+
+### Features
+
+* **release-images-publish:** re-mint the publisher token through Actions OIDC with client-id ([#211](https://github.com/archestra-ai/.github/issues/211)) ([cbd9a6c](https://github.com/archestra-ai/.github/commit/cbd9a6cb4f0336810afdcb44c7c9367e28d79d08))
+
+
+### CI/CD
+
+* **dependabot-pin-merger:** mint the App token through workload federation, not a stored key ([#209](https://github.com/archestra-ai/.github/issues/209)) ([81cb6e3](https://github.com/archestra-ai/.github/commit/81cb6e3aa12da425f7c8a02a859edc8507f0042c))
+
 ## [1.54.0](https://github.com/archestra-ai/.github/compare/v1.53.3...v1.54.0) (2026-12-19)
 
 
