@@ -115,6 +115,69 @@ jobs:
           retry --attempts 2 --delay 0 sh -c 'exit 3' || status=$?
           [ "$status" = 3 ]
 
+  # Logs in to a registry that starts only after the first attempt has failed.
+  docker-login:
+    name: Docker login
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      HTPASSWD_IMAGE: mirror.gcr.io/library/httpd:2@sha256:1d8c9f08f254f0c26dd44956602919754ee47cc82290f6ab57ea8b89ee9490fc
+      REGISTRY_IMAGE: mirror.gcr.io/library/registry:3@sha256:5632e29d4a6e320ed59c1a137df0eb5180f5902d27f737f7ff0e337b5c4efa04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start a registry in eight seconds
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/auth"
+          docker run --rm --entrypoint htpasswd "$HTPASSWD_IMAGE" -Bbn fixture fixture > "$RUNNER_TEMP/auth/htpasswd"
+          docker pull --quiet "$REGISTRY_IMAGE"
+          nohup sh -c "sleep 8; docker run --detach --publish 127.0.0.1:5000:5000 \
+            --volume '$RUNNER_TEMP/auth:/auth:ro' --env REGISTRY_AUTH=htpasswd \
+            --env REGISTRY_AUTH_HTPASSWD_REALM=fixture --env REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd \
+            '$REGISTRY_IMAGE'" >/dev/null 2>&1 &
+      - name: Log in
+        uses: $/actions/docker-login
+        with:
+          registry: localhost:5000
+          username: fixture
+          password: fixture
+      - name: Push with the login
+        run: |
+          set -euo pipefail
+          docker tag "$REGISTRY_IMAGE" localhost:5000/fixture:1
+          docker push --quiet localhost:5000/fixture:1
+
+  # With Docker Hub unreachable from the node, a pull can only succeed through
+  # the cache.
+  configure-kind-registry-cache:
+    name: Configure Kind registry cache
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create a cluster
+        run: kind create cluster --name fixture
+      - name: Configure the cache
+        uses: $/actions/configure-kind-registry-cache
+        with:
+          cluster-name: fixture
+      - name: Pull with Docker Hub blocked
+        run: |
+          set -euo pipefail
+          node=fixture-control-plane
+          docker exec "$node" sh -c 'echo "127.0.0.1 registry-1.docker.io auth.docker.io docker.io" >> /etc/hosts'
+          docker exec "$node" crictl pull docker.io/library/busybox:1.37
+
   setup-skopeo:
     name: Set up skopeo
     runs-on: ubuntu-latest
