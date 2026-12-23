@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.0](https://github.com/archestra-ai/.github/compare/v2.1.0...v2.2.0) (2026-12-23)
+
+
+### Features
+
+* **actions:** share docker-login and configure-kind-registry-cache ([#216](https://github.com/archestra-ai/.github/issues/216)) ([aa03ec2](https://github.com/archestra-ai/.github/commit/aa03ec2975ec1d931452496d0fd48b55bc4e5ad2))
+
 ## [2.1.0](https://github.com/archestra-ai/.github/compare/v2.0.0...v2.1.0) (2026-12-20)
 
 
