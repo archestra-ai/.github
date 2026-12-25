@@ -170,7 +170,7 @@ jobs:
           skip-token-revoke: false
 
       - name: Dispatch the approved releases
-        uses: archestra-ai/.github/actions/release-finalize@v1.50.0
+        uses: archestra-ai/.github/actions/release-finalize@v1.52.0
         with:
           operation: sweep
           token: ${{ github.token }}
@@ -211,7 +211,7 @@ jobs:
     steps:
       - name: Read the release run's request
         id: request
-        uses: archestra-ai/.github/actions/release-finalize@v1.50.0
+        uses: archestra-ai/.github/actions/release-finalize@v1.52.0
         with:
           operation: request
           token: ${{ github.token }}
@@ -237,7 +237,7 @@ jobs:
       - name: Verify the publication
         id: verify
         if: ${{ steps.request.outputs.publish == 'true' }}
-        uses: archestra-ai/.github/actions/release-publish-verify@v1.50.0
+        uses: archestra-ai/.github/actions/release-publish-verify@v1.52.0
         with:
           token: ${{ steps.publisher-token.outputs.token }}
           attestation-token: ${{ github.token }}
@@ -301,7 +301,7 @@ jobs:
       - name: Publish GitHub release
         id: publish
         if: ${{ steps.request.outputs.publish == 'true' && inputs.upload }}
-        uses: archestra-ai/.github/actions/release-finalize@v1.50.0
+        uses: archestra-ai/.github/actions/release-finalize@v1.52.0
         with:
           operation: publish
           token: ${{ github.token }}
