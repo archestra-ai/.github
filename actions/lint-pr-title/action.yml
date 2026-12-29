@@ -10,7 +10,7 @@ inputs:
   reject-breaking-markers:
     description: >-
       'true' fails a pull request whose title has `!` before the colon, or
-      whose description has a line that starts with `BREAKING CHANGE:`. For
+      whose description contains `BREAKING CHANGE:` anywhere. For
       repositories that set major versions by hand: Release Please bumps the
       major version for either marker.
     required: false

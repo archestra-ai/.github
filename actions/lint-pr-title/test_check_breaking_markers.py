@@ -24,11 +24,16 @@ class CheckBreakingMarkersTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1, footer)
             self.assertIn("PR description", result.stdout)
 
+    def test_rejects_a_marker_in_the_middle_of_a_description_line(self):
+        for body in ("starts with `BREAKING CHANGE:` or\n`BREAKING-CHANGE:`. A squash merge", "> not a BREAKING CHANGE: really"):
+            result = run("feat: describe the markers", body)
+            self.assertEqual(result.returncode, 1, body)
+
     def test_accepts_titles_and_descriptions_without_a_marker(self):
         cases = (
             ("feat(api): add a ! operator", ""),
             ("chore(main): release platform 1.6.0-rc.11", "### ⚠ BREAKING CHANGES\n\n* something"),
-            ("fix: keep the footer", "This is not a BREAKING CHANGE: it is mid-line."),
+            ("fix: keep the footer", "A BREAKING CHANGE without the colon, and breaking change: in lower case."),
             ("deps: bump a crate", "<li><strong>BREAKING</strong>: renamed a type</li>"),
         )
         for title, body in cases:
