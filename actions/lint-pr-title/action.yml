@@ -7,6 +7,14 @@ inputs:
       list, separated by commas, spaces or newlines.
     required: false
     default: ""
+  reject-breaking-markers:
+    description: >-
+      'true' fails a pull request whose title has `!` before the colon, or
+      whose description has a line that starts with `BREAKING CHANGE:`. For
+      repositories that set major versions by hand: Release Please bumps the
+      major version for either marker.
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -26,3 +34,13 @@ runs:
         # commitlint.config.js reads this. lint-pr-title loads the config in
         # its own process, so the step's environment reaches it.
         LINT_PR_TITLE_EXTRA_TYPES: ${{ inputs.extra-types }}
+
+    # The title and description come from the event, so this needs no checkout.
+    - name: Reject breaking-change markers
+      if: github.event_name != 'merge_group' && inputs.reject-breaking-markers == 'true'
+      shell: bash
+      env:
+        PR_TITLE: ${{ github.event.pull_request.title }}
+        PR_BODY: ${{ github.event.pull_request.body }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: bash "$ACTION_PATH/check-breaking-markers.sh"
