@@ -10,8 +10,10 @@ if [[ "${PR_TITLE:-}" =~ ^[A-Za-z]+(\([^\)]*\))?!: ]]; then
   echo "::error::Remove the '!' from the PR title: Release Please would bump the major version."
   failed=true
 fi
-if grep -Eq '^BREAKING[ -]CHANGE:' <<< "${PR_BODY:-}"; then
-  echo "::error::Remove the 'BREAKING CHANGE:' line from the PR description: Release Please would bump the major version."
+# Anywhere in the description, not only at the start of a line: Release Please
+# also reads the marker mid-line, for example inside backticks.
+if grep -Eq 'BREAKING[ -]CHANGE:' <<< "${PR_BODY:-}"; then
+  echo "::error::Remove 'BREAKING CHANGE:' from the PR description, even in a quote or code: Release Please would bump the major version."
   failed=true
 fi
 if [ "$failed" = true ]; then
