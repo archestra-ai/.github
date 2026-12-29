@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.3.0](https://github.com/archestra-ai/.github/compare/v2.2.0...v2.3.0) (2026-12-29)
+
+
+### Features
+
+* **lint-pr-title:** optionally reject breaking-change markers ([#220](https://github.com/archestra-ai/.github/issues/220)) ([918218e](https://github.com/archestra-ai/.github/commit/918218e9503c29b3d9286c51f248c6ac7ce7c0e8))
+
+
+### Bug Fixes
+
+* **lint-pr-title:** catch a breaking-change marker anywhere in the description ([#221](https://github.com/archestra-ai/.github/issues/221)) ([d22a250](https://github.com/archestra-ai/.github/commit/d22a25083002805e45a99be13612c458d9a1f9b4))
+
+
+### Dependencies
+
+* bump the github-actions-dependencies group across 6 directories with 6 updates ([#218](https://github.com/archestra-ai/.github/issues/218)) ([9ac32f7](https://github.com/archestra-ai/.github/commit/9ac32f760f186333c44a18d15005e8f3e7fcda48))
+
 ## [2.2.0](https://github.com/archestra-ai/.github/compare/v2.1.0...v2.2.0) (2026-12-23)
 
 
