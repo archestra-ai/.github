@@ -1,5 +1,8 @@
 name: Google Cloud authentication
-description: Authenticate with Workload Identity Federation, optionally installing gcloud and configuring a registry.
+description: >-
+  Authenticate with Workload Identity Federation, optionally installing gcloud
+  and configuring a registry. Tries up to three times: a token exchange that
+  fails once (a runner whose network is not up yet) otherwise fails the job.
 inputs:
   service_account:
     description: Service account to impersonate. The caller retains its existing IAM trust.
@@ -19,18 +22,59 @@ inputs:
 outputs:
   project_id:
     description: Google Cloud project identified by the authentication action.
-    value: ${{ steps.auth.outputs.project_id }}
+    value: ${{ steps.third.outputs.project_id || steps.second.outputs.project_id || steps.first.outputs.project_id }}
   credentials_file_path:
     description: Temporary credentials file, removed by the upstream post action.
-    value: ${{ steps.auth.outputs.credentials_file_path }}
+    value: ${{ steps.third.outputs.credentials_file_path || steps.second.outputs.credentials_file_path || steps.first.outputs.credentials_file_path }}
   access_token:
     description: Short-lived OAuth access token, when requested with token_format.
-    value: ${{ steps.auth.outputs.access_token }}
+    value: ${{ steps.third.outputs.access_token || steps.second.outputs.access_token || steps.first.outputs.access_token }}
 runs:
   using: composite
   steps:
+    # The upstream action retries only the GitHub OIDC token request, not the
+    # Google token exchange. Each attempt requests its own OIDC token, exports
+    # its own credentials file and removes it in its post step. The third
+    # attempt has no continue-on-error: it fails the job. The outputs come from
+    # the last attempt that ran: a failed one may have set a file path already.
     - name: Authenticate to Google Cloud
-      id: auth
+      id: first
+      continue-on-error: true
+      uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+      with:
+        service_account: ${{ inputs.service_account }}
+        workload_identity_provider: ${{ inputs.workload_identity_provider }}
+        token_format: ${{ inputs.token_format }}
+        create_credentials_file: true
+        export_environment_variables: true
+        cleanup_credentials: true
+    - name: Wait before retrying the authentication
+      if: ${{ steps.first.outcome == 'failure' }}
+      shell: bash
+      run: |
+        echo "::warning::Authenticating to Google Cloud failed (attempt 1 of 3); retrying in 10s."
+        sleep 10
+    - name: Authenticate to Google Cloud (attempt 2)
+      id: second
+      if: ${{ steps.first.outcome == 'failure' }}
+      continue-on-error: true
+      uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+      with:
+        service_account: ${{ inputs.service_account }}
+        workload_identity_provider: ${{ inputs.workload_identity_provider }}
+        token_format: ${{ inputs.token_format }}
+        create_credentials_file: true
+        export_environment_variables: true
+        cleanup_credentials: true
+    - name: Wait before the last authentication attempt
+      if: ${{ steps.second.outcome == 'failure' }}
+      shell: bash
+      run: |
+        echo "::warning::Authenticating to Google Cloud failed (attempt 2 of 3); retrying in 30s."
+        sleep 30
+    - name: Authenticate to Google Cloud (attempt 3)
+      id: third
+      if: ${{ steps.second.outcome == 'failure' }}
       uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
       with:
         service_account: ${{ inputs.service_account }}
