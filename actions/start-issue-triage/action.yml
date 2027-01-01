@@ -55,7 +55,7 @@ runs:
 
     - name: Start the agent run
       id: start
-      uses: archestra-ai/.github/actions/start-staging-agent-run@a3d3a450fdd820ffd779db8c9dd57df638a19ca1 # v1.52.0
+      uses: archestra-ai/.github/actions/start-staging-agent-run@2f31a9a701f4216a87bd0bced579bb9fe22622db # v2.2.0
       with:
         gcp-service-account: ${{ inputs.gcp-service-account }}
         workload-identity-provider: ${{ inputs.workload-identity-provider }}

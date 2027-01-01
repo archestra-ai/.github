@@ -238,7 +238,7 @@ jobs:
         image: ${{ fromJSON(needs.contents-plan.outputs.images) }}
     steps:
       - name: Set up retry
-        uses: archestra-ai/.github/actions/retry@v1.53.1
+        uses: archestra-ai/.github/actions/retry@v2.2.0
 
       - name: Log in to the staging registry
         env:
@@ -299,7 +299,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Attest the image contents
-        uses: archestra-ai/.github/actions/attest-release-image@v1.52.0
+        uses: archestra-ai/.github/actions/attest-release-image@v2.2.0
         with:
           image: ${{ matrix.image.image }}
           subject-name: ${{ matrix.image.name }}
@@ -311,7 +311,7 @@ jobs:
       # Checks the image's merge-queue provenance against the SLSA Build L3
       # policy and signs the result, so a consumer verifies one attestation.
       - name: Attest the verification summary
-        uses: archestra-ai/.github/actions/attest-verification-summary@v1.52.0
+        uses: archestra-ai/.github/actions/attest-verification-summary@v2.2.0
         with:
           image: ${{ matrix.image.image }}
           subject-name: ${{ matrix.image.name }}
@@ -391,7 +391,7 @@ jobs:
 
       - name: Publish through release-publisher
         id: publish
-        uses: archestra-ai/.github/actions/release-images-publish@v1.55.0
+        uses: archestra-ai/.github/actions/release-images-publish@v2.2.0
         with:
           token: ${{ steps.publisher-token.outputs.token }}
           project: ${{ inputs.project }}
@@ -432,7 +432,7 @@ jobs:
           skip-token-revoke: false
 
       - name: Set up retry
-        uses: archestra-ai/.github/actions/retry@v1.53.1
+        uses: archestra-ai/.github/actions/retry@v2.2.0
 
       - name: Download what the publisher returns
         if: ${{ inputs.return-artifact != '' }}
