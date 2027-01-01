@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.2](https://github.com/archestra-ai/.github/compare/v2.3.1...v2.3.2) (2027-01-01)
+
+
+### Dependencies
+
+* bump the github-actions-dependencies group across 6 directories with 6 updates ([#224](https://github.com/archestra-ai/.github/issues/224)) ([1d9bda2](https://github.com/archestra-ai/.github/commit/1d9bda246089ae2037fa521d9d6e47f9880efe58))
+
 ## [2.3.1](https://github.com/archestra-ai/.github/compare/v2.3.0...v2.3.1) (2027-01-01)
 
 
