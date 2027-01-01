@@ -19,7 +19,7 @@ jobs:
       contents: read # fetch the commits under scan from private repositories
     steps:
       - name: Set up retry
-        uses: archestra-ai/.github/actions/retry@v1.53.1
+        uses: archestra-ai/.github/actions/retry@v2.2.0
 
       # Fetches only the history the scan needs instead of the whole
       # repository: the new commits, back to their merge base with the base
@@ -80,7 +80,7 @@ jobs:
 
       - name: Scan the new commits
         if: steps.fetch.outputs.skip != 'true'
-        uses: trufflesecurity/trufflehog@v3.100.2
+        uses: trufflesecurity/trufflehog@v3.101.0
         with:
           path: commits
           base: ${{ steps.fetch.outputs.base }}
